@@ -42,6 +42,15 @@ Period.Emergency = 500
 # autopilot closes it and starts Search Problem Cause: the robot stops ~0.3 s after the loss, an occluded bottle
 # is seen again 1.7-2.5 s after it, and the episode looks 3 s past it.
 Autopilot_loss_recording_seconds = 5.0
+# Flujo continuo: acabar una pasada no apaga el autopiloto; con todo completado, un follow_person nuevo
+# se crea cuando la persona (vista) pasa de departure_distance m durante departure_seconds s
+Autopilot_continuous = true
+Autopilot_departure_distance = 2.0
+Autopilot_departure_seconds = 1.0
+# Persona fuera de la vista (s) tras una pasada: tambien crea follow_person (que la busca)
+Autopilot_departure_lost_seconds = 3.0
+# Maximo de follow_person seguidos por perdida; se rearma al volver a verla
+Autopilot_departure_lost_retries = 2
 
 Component.Debug.Verbose = true
 

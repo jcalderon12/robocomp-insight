@@ -44,7 +44,7 @@ Ice.MessageSizeMax = "20004800"
 
 Simulated = true
 print_extra_info = false
-# Paseo de la persona en Webots (walk_person()): con follow_me activa recorre los waypoints
+# Paseo de la persona en Webots (walk_person(), solo simulado): arranca con la primera follow_me aceptada; waypoints
 # Pose del mundo con DEF Prefix+numero (moverlos en Webots se aplica en marcha). Start se hace una vez;
 # despues Loop en bucle. Speed en m/s.
 Person.Walk.Enabled = true
@@ -52,3 +52,8 @@ Person.Walk.Speed = 0.5
 Person.Walk.Prefix = "WAYPOINT_"
 Person.Walk.Start = "1"
 Person.Walk.Loop = "2,3,4,5,6,7,2,10,8,9,10"
+# Paradas: waypoints donde espera StopSeconds (para que follow_person se complete) y sigue
+Person.Walk.Stops = "4,8"
+Person.Walk.StopSeconds = 10.0
+# Correa (metros, 0 = sin correa): espera mientras el robot este mas lejos
+Person.Walk.Leash = 4.0

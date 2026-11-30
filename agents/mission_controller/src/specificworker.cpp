@@ -374,6 +374,14 @@ void SpecificWorker::initialize()
 	// Seconds the follow_person recording keeps after an unexplained change before the autopilot closes it.
 	loss_recording_seconds = configLoader.get<double>("Autopilot_loss_recording_seconds");
 	std::cout << "Autopilot loss recording: " << loss_recording_seconds << " s" << std::endl;
+	try { autopilot_continuous = configLoader.get<bool>("Autopilot_continuous"); } catch (...) {}
+	try { departure_distance = configLoader.get<double>("Autopilot_departure_distance"); } catch (...) {}
+	try { departure_seconds = configLoader.get<double>("Autopilot_departure_seconds"); } catch (...) {}
+	try { departure_lost_seconds = configLoader.get<double>("Autopilot_departure_lost_seconds"); } catch (...) {}
+	try { departure_lost_retries = configLoader.get<int>("Autopilot_departure_lost_retries"); } catch (...) {}
+	std::cout << "Autopilot continuous: " << autopilot_continuous << " (nuevo follow_person con la persona a > "
+	          << departure_distance << " m durante " << departure_seconds << " s)" << std::endl;
+	rt_api = G->get_rt_api();
 
 	// Initialize mission timer for real-time updates
 	mission_timer = new QTimer(this);
@@ -404,6 +412,8 @@ void SpecificWorker::compute()
 		
 		// Monitor mission execution state (aff_interacting, mission status)
 		monitor_mission_execution_state();
+		if (autopilot_continuous && autopilot_enabled)
+			monitor_person_departure();
 	}
 	else
 		monitor_manual_mission();
@@ -552,18 +562,13 @@ void SpecificWorker::handle_scheduler_event(const ExecutionEventData& event)
 				photos_done = true;
 			}
 			const bool chain_finished = (completed_type == "follow_person" && photos_done);
-			if (chain_finished) {
-				disable_autopilot_and_reset();
-			}
 			// In the semantic memory loop one pass is one autopilot run: it ends when follow_person
 			// reaches the person without an unexplained change, or when the search for one is resolved
 			// without a concept to photograph (no photo chain).
 			const bool reached = completed_type == "follow_person" && !unexplained_seen_at.has_value();
 			const bool resolved = completed_type == "Search Problem Cause" && !concept_known();
-			if (reached || resolved) {
-				std::cout << "[AUTOPILOT] Pass finished (" << completed_type << ")." << std::endl;
-				disable_autopilot_and_reset();
-			}
+			if (chain_finished || reached || resolved)
+				end_autopilot_pass(completed_type);
 
 			// Update UI: Find row for this mission and mark as COMPLETED
 			for (auto& [row, mission_id] : mission_row_to_node_id) {
@@ -1493,6 +1498,9 @@ void SpecificWorker::create_take_photos_missions()
 	{
 		if (affordance_busy(affordance.id()))
 			continue;
+		// Flujo continuo: photos_done se rearma en cada pasada; el mismo concepto no se fotografia otra vez
+		if (autopilot_continuous && affordance_photographed(affordance.id()))
+			continue;
 
 		static int take_photos_attempt_count = 1;
 		QString customName = QString("take_photos_attempt_%1").arg(take_photos_attempt_count++);
@@ -1543,6 +1551,104 @@ bool SpecificWorker::bottle_rt_exists() const
 		}
 	}
 	return false;
+}
+
+void SpecificWorker::end_autopilot_pass(const std::string &reason)
+{
+	if (!autopilot_continuous)
+	{
+		std::cout << "[AUTOPILOT] Pass finished (" << reason << ")." << std::endl;
+		disable_autopilot_and_reset();
+		return;
+	}
+	// Continuo: se rearma la cadena y se espera a que la persona se aleje
+	std::cout << "[AUTOPILOT] Pass finished (" << reason << "); continuo: esperando a que la persona se aleje." << std::endl;
+	photos_done = false;
+	unexplained_seen_at.reset();
+	departure_since.reset();
+	departure_lost_since.reset();
+}
+
+bool SpecificWorker::affordance_photographed(uint64_t affordance_id) const
+{
+	for (const auto& [mission_id, bound_id] : mission_affordance)
+	{
+		if (bound_id != affordance_id)
+			continue;
+		for (const auto& [row, id] : mission_row_to_node_id)
+			if (id == mission_id && model->getMission(row).type == "Take Photos"
+			    && model->getMission(row).status == MissionStatus::COMPLETED)
+				return true;
+	}
+	return false;
+}
+
+void SpecificWorker::monitor_person_departure()
+{
+	// Solo sin nada en marcha ni pendiente: las fotos y la busqueda de la causa tienen prioridad
+	auto reset = [this] { departure_since.reset(); departure_lost_since.reset(); };
+	// Verla en cualquier momento (tambien durante una mision) rearma los reintentos por perdida
+	if (auto person = G->get_node("person"); person.has_value())
+		if (auto att = person->attrs().find("perceived"); att != person->attrs().end())
+			if (auto v = std::get_if<bool>(&att->second.value()); v && *v)
+			{
+				departure_lost_count = 0;
+				departure_lost_exhausted_warned = false;
+			}
+	if (active_mission_row >= 0 || waiting_mission_row >= 0 || handshake_waiting_mission_id != 0
+	    || mission_scheduler.getActiveMissionId() != 0 || (unexplained_node_exists() && !concept_known()))
+		return reset();
+	for (int i = 0; i < model->rowCount(); i++)
+		if (model->getMission(i).status != MissionStatus::COMPLETED)
+			return reset();
+
+	// Distancia robot -> persona de su RT, solo si concept_person la ve (no la memoria)
+	auto robot_opt = G->get_node("robot");
+	auto person_opt = G->get_node("person");
+	if (!robot_opt.has_value() || !person_opt.has_value() || !rt_api)
+		return reset();
+	const auto now = std::chrono::steady_clock::now();
+	bool perceived = true;
+	if (auto att = person_opt->attrs().find("perceived"); att != person_opt->attrs().end())
+		try { perceived = std::get<bool>(att->second.value()); } catch (const std::bad_variant_access &) {}
+	// Fuera de la vista tambien es irse (p. ej. pasa junto al robot parado): el follow_person nuevo la busca
+	if (!perceived)
+	{
+		departure_since.reset();
+		// Tope de misiones seguidas por perdida: despues, quieto hasta que reaparezca
+		if (departure_lost_count >= departure_lost_retries)
+		{
+			if (!departure_lost_exhausted_warned)
+				std::cout << "[AUTOPILOT] " << departure_lost_count << " busquedas sin encontrarla: se espera a que reaparezca." << std::endl;
+			departure_lost_exhausted_warned = true;
+			return;
+		}
+		if (!departure_lost_since.has_value())
+			departure_lost_since = now;
+		if (std::chrono::duration<double>(now - *departure_lost_since).count() < departure_lost_seconds)
+			return;
+		std::cout << "[AUTOPILOT] Persona fuera de la vista " << departure_lost_seconds << " s: nuevo follow_person para buscarla (intento "
+		          << departure_lost_count + 1 << "/" << departure_lost_retries << ")." << std::endl;
+		departure_lost_since.reset();
+		++departure_lost_count;
+		create_or_check_follow_person_mission();
+		return;
+	}
+	departure_lost_since.reset();
+	auto t_opt = rt_api->get_translation(robot_opt.value(), person_opt->id());
+	if (!t_opt.has_value())
+		return reset();
+	const double d = std::hypot(t_opt->x(), t_opt->y());
+	if (d < 1e-3 || d <= departure_distance)   // ceros: ausencia de dato
+		return reset();
+
+	if (!departure_since.has_value())
+		departure_since = now;
+	if (std::chrono::duration<double>(now - *departure_since).count() < departure_seconds)
+		return;
+	std::cout << "[AUTOPILOT] La persona se aleja (" << d << " m): nuevo follow_person." << std::endl;
+	departure_since.reset();
+	create_or_check_follow_person_mission();
 }
 
 void SpecificWorker::disable_autopilot_and_reset()

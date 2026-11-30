@@ -183,6 +183,21 @@ private:
 	// closes follow_person once the recording holds loss_recording_seconds after it, and the search ends
 	// when the semantic agent resolves the case (it deletes the node after storing the verdict).
 	double loss_recording_seconds = 5.0;  // Autopilot_loss_recording_seconds in etc/config
+	// Flujo continuo (Autopilot_continuous): terminar una pasada no apaga el autopiloto; el siguiente
+	// follow_person sale de ver que la persona se aleja (monitor_person_departure()).
+	bool autopilot_continuous = false;
+	double departure_distance = 2.0;   // Autopilot_departure_distance (m)
+	double departure_seconds = 1.0;    // Autopilot_departure_seconds: tiempo seguido por encima
+	std::optional<std::chrono::steady_clock::time_point> departure_since;
+	double departure_lost_seconds = 3.0;   // Autopilot_departure_lost_seconds: sin verla tras una pasada
+	std::optional<std::chrono::steady_clock::time_point> departure_lost_since;
+	int departure_lost_retries = 2;    // Autopilot_departure_lost_retries: misiones seguidas por perdida
+	int departure_lost_count = 0;      // lanzadas desde la ultima vez que se la vio
+	bool departure_lost_exhausted_warned = false;
+	std::unique_ptr<DSR::RT_API> rt_api;
+	void monitor_person_departure();
+	void end_autopilot_pass(const std::string &reason);
+	bool affordance_photographed(uint64_t affordance_id) const;   // con una Take Photos ya completada
 	std::optional<std::chrono::steady_clock::time_point> unexplained_seen_at;  // Set while a case is open
 	
 	// Handshake state for episodic_memory synchronization (separate from scheduler's internal state)

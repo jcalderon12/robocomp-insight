@@ -38,6 +38,7 @@ static constexpr float WEBOTS_MAX_ANGULAR_SPEED = 4.03f; //radians per second
 #include <genericworker.h>
 #include <Eigen/Geometry>
 #include <deque>
+#include <set>
 #include <map>
 
 enum class States
@@ -213,8 +214,9 @@ public slots:
 	float calculate_linear_speed_from_distance(std::vector<float> distance);
 
 	/**
-	 * \brief Paseo de la persona en Webots: con follow_me activa la lleva por la ruta de waypoints
-	 * (Person.Walk.*) moviendola con setObjectPose; sin ella la deja quieta donde este.
+	 * \brief Paseo de la persona en Webots por la ruta de waypoints (Person.Walk.*) con setObjectPose.
+	 * Arranca con la primera follow_me aceptada y sigue sin depender de las misiones; se para en
+	 * Person.Walk.Stops y espera si el robot queda a mas de Person.Walk.Leash.
 	 */
 	void walk_person();
 
@@ -260,6 +262,14 @@ private:
 	bool  person_memory_valid = false;
 	float person_memory_x = 0.f, person_memory_y = 0.f, person_memory_z = 0.f;  // marco root, metros
 	std::chrono::steady_clock::time_point person_memory_stamp;
+	// Velocidad de la persona (root, m/s) para adelantar la memoria al perderla
+	struct TrackSample { std::chrono::steady_clock::time_point t; float x, y; };
+	std::deque<TrackSample> person_track;
+	float person_velocity_x = 0.f, person_velocity_y = 0.f;
+	static constexpr float PERSON_VELOCITY_WINDOW = 1.f;   // segundos
+	static constexpr float PERSON_MIN_SPEED = 0.15f;       // m/s: por debajo es ruido, se toma quieta
+	static constexpr float PERSON_MAX_SPEED = 1.5f;        // m/s: tope ante saltos de la deteccion
+	static constexpr float PERSON_PREDICT_SECONDS = 1.5f;  // tope del adelanto
 	int   person_perceived_published = -1;   // -1 nunca publicado; 0/1 el ultimo valor
 	bool  person_memory_expired_warned = false;
 	std::vector<float> pending_relative_position = {0.0f, 0.0f, 0.0f};
@@ -276,8 +286,15 @@ private:
 	std::vector<std::string> walk_route;             // DEFs de Start seguidos de los de Loop
 	size_t walk_loop_start = 0;                      // indice en walk_route donde empieza Loop
 	size_t walk_index = 0;                           // waypoint al que se dirige
-	bool walk_active = false;
+	bool walk_active = false;                        // en marcha (arranca con el primer follow_me y ya no depende de el)
 	bool walk_missing_warned = false;
+	std::set<std::string> walk_stops;                // DEFs donde se para walk_stop_seconds (Person.Walk.Stops)
+	float walk_stop_seconds = 10.f;
+	std::chrono::steady_clock::time_point walk_stop_until;
+	bool walk_stopped = false;
+	float walk_leash = 0.f;                          // metros: espera si el robot esta mas lejos (0 = sin correa)
+	bool walk_leash_waiting = false;
+	static constexpr float WALK_LEASH_HYSTERESIS = 0.5f;   // metros
 	Eigen::Vector2f walk_position = Eigen::Vector2f::Zero();   // marco de Webots, metros
 	float walk_z = 0.f;
 	float walk_heading = 0.f;

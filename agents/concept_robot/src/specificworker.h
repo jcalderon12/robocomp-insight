@@ -138,6 +138,15 @@ public slots:
 	                   float desired_distance = 0.5f, float distance_tolerance = -1.f, float brake_gain = 0.f);
 
 	/**
+	 * \brief Recuperacion de follow_person con la persona fuera de la vista (perceived = false). Mientras,
+	 * follow_target va a la memoria adelantada de concept_person; al llegar (o pasados SEARCH_START_SECONDS)
+	 * da una vuelta en el sitio hacia el lado por el que se fue. Un intento por perdida; si falla, quieto.
+	 * \return true si controla el robot este ciclo (follow_target no debe ejecutarse).
+	 */
+	bool person_search();
+	void reset_person_search();
+
+	/**
 	 * \brief Dynamic Window Approach: samples (forward, turn) pairs reachable from the current
 	 * speed, simulates each arc NAV_SIM_TIME seconds, discards the ones that hit a known obstacle
 	 * and returns the best by distance and heading to the goal, clearance and speed. Goal in the
@@ -463,6 +472,19 @@ private:
 	std::chrono::steady_clock::time_point last_target_stamp;  // cuando se midio
 	bool  target_null_warned = false;    // el aviso de objetivo nulo se da una sola vez
 	bool  follow_holding = false;        // ya a la distancia deseada, contando
+	// ---- Busqueda de la persona perdida (person_search()) ----
+	enum class SearchState { NONE, SPIN, DONE };
+	SearchState search_state = SearchState::NONE;
+	bool  search_lost = false;            // perceived = false desde search_lost_since
+	std::chrono::steady_clock::time_point search_lost_since;
+	float search_lost_angle = 0.f;        // rumbo a la persona al perderla (el ultimo con ella a la vista)
+	int   search_sign = 1;                // sentido de giro (w positiva = izquierda)
+	float search_turned = 0.f;            // radianes girados en la vuelta
+	float search_prev_yaw = 0.f;
+	static constexpr float SEARCH_START_SECONDS = 10.f;  // sin llegar a la memoria, busca igualmente
+	static constexpr float SEARCH_ARRIVE_MARGIN = 0.3f;  // metros sobre desired_distance para dar por llegado
+	static constexpr float SEARCH_W = 0.8f;              // rad/s de la vuelta
+	static constexpr float SEARCH_SIDE_ANGLE = 0.17f;    // rad: por debajo, el rumbo actual no dice el lado
 	float follow_hold_distance = 0.f;    // distancia al empezar la espera, para medir la deriva
 	std::chrono::steady_clock::time_point follow_hold_start;
 

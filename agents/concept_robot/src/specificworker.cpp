@@ -196,8 +196,11 @@ void SpecificWorker::compute()
 		else
 		{
 			reset_photo_spin();
-			follow_target(FOLLOW_SPEED_FACTOR, 1.0f, desired_distance, -1.f, FOLLOW_BRAKE_GAIN);
-			check_follow_reached();
+			if (!person_search())
+			{
+				follow_target(FOLLOW_SPEED_FACTOR, 1.0f, desired_distance, -1.f, FOLLOW_BRAKE_GAIN);
+				check_follow_reached();
+			}
 		}
 	}
 	else{
@@ -213,6 +216,7 @@ void SpecificWorker::compute()
 		follow_holding = false;
 		last_target_distance = -1.f;
 		reset_photo_spin();
+		reset_person_search();
 		brake_active = false;
 	}
 
@@ -1508,6 +1512,88 @@ bool SpecificWorker::target_perceived()
 		return true;
 	try { return std::get<bool>(att->second.value()); }
 	catch (const std::bad_variant_access&) { return true; }
+}
+
+bool SpecificWorker::person_search()
+{
+	const auto now = std::chrono::steady_clock::now();
+	const float PI = std::numbers::pi_v<float>;
+	auto lost_for = [&] { return std::chrono::duration<float>(now - search_lost_since).count(); };
+	if (target_perceived())
+	{
+		if (search_lost)
+			std::cout << "[busqueda] persona recuperada tras " << lost_for() << " s"
+			          << (search_state == SearchState::SPIN ? " (durante la vuelta)" : search_state == SearchState::DONE ? " (tras la vuelta)" : "") << std::endl;
+		reset_person_search();
+		return false;
+	}
+	// Persona fuera de la vista: el ultimo rumbo medido es el de cuando se la veia
+	if (!search_lost)
+	{
+		search_lost = true;
+		search_lost_since = now;
+		search_lost_angle = last_target_angle;
+		std::cout << "[busqueda] persona perdida a " << last_target_distance << " m, rumbo "
+		          << last_target_angle * 180.f / PI << " grados; se va a su posicion prevista" << std::endl;
+	}
+
+	if (search_state == SearchState::NONE)
+	{
+		// Hasta llegar a la memoria adelantada (o agotar el plazo) sigue navegando con follow_target
+		const bool arrived = last_target_distance >= 0.f && last_target_distance <= desired_distance + SEARCH_ARRIVE_MARGIN;
+		if (!arrived && lost_for() < SEARCH_START_SECONDS)
+			return false;
+		float x, y, yaw;
+		if (!robot_world_pose(x, y, yaw))
+			return false;
+		// Lado: el del objetivo previsto si se aparta del frente; si no, el de cuando se perdio
+		const float side_angle = std::abs(last_target_angle) > SEARCH_SIDE_ANGLE ? last_target_angle : search_lost_angle;
+		search_sign = side_angle > 0.f ? -1 : 1;   // rumbo positivo = derecha = w negativa
+		search_turned = 0.f;
+		search_prev_yaw = yaw;
+		search_state = SearchState::SPIN;
+		nav_rotating = false;
+		std::cout << "[busqueda] " << (arrived ? "en la posicion prevista" : "plazo agotado") << " sin verla (" << lost_for()
+		          << " s); vuelta hacia la " << (search_sign < 0 ? "derecha" : "izquierda") << std::endl;
+	}
+
+	auto robot_node_opt = G->get_node("robot");
+	if (!robot_node_opt.has_value())
+		return true;
+	auto robot_node = robot_node_opt.value();
+	if (search_state == SearchState::SPIN)
+	{
+		// Giro medido con la pose (no con la orden): una vuelta completa como mucho
+		float x, y, yaw;
+		if (robot_world_pose(x, y, yaw))
+		{
+			search_turned += std::abs(std::remainder(yaw - search_prev_yaw, 2.f * PI));
+			search_prev_yaw = yaw;
+		}
+		if (search_turned < 2.f * PI)
+		{
+			G->add_or_modify_attrib_local<robot_ref_adv_speed_att>(robot_node, 0.f);
+			G->add_or_modify_attrib_local<robot_ref_rot_speed_att>(robot_node, search_sign * SEARCH_W);
+			G->update_node(robot_node);
+			return true;
+		}
+		// Busqueda fallida: se cierra la mision (afordance a false); mission_controller lanza otra si sigue sin verla
+		std::cout << "[busqueda] vuelta completa sin verla (" << lost_for() << " s); se cierra la mision" << std::endl;
+		stop_robot();
+		clear_target_affordance();
+		reset_person_search();
+		last_target_distance = -1.f;
+		return true;
+	}
+	stop_robot();
+	return true;
+}
+
+void SpecificWorker::reset_person_search()
+{
+	search_state = SearchState::NONE;
+	search_lost = false;
+	search_turned = 0.f;
 }
 
 void SpecificWorker::trace_person_ground_truth(const DSR::Node &robot_node)

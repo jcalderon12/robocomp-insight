@@ -92,12 +92,21 @@ void SpecificWorker::initialize()
 		}
 		return defs;
 	};
+	// Paseo: solo Webots. Por defecto atado a Simulated; Person.Walk.Enabled explicito lo fuerza (p. ej. camara + paseo en local)
+	walk_enabled = simulated;
 	try { walk_enabled = configLoader.get<bool>("Person.Walk.Enabled"); } catch (...) {}
 	try { walk_speed = static_cast<float>(configLoader.get<double>("Person.Walk.Speed")); } catch (...) {}
 	try { walk_prefix = configLoader.get<std::string>("Person.Walk.Prefix"); } catch (...) {}
 	std::string start_list, loop_list;
 	try { start_list = configLoader.get<std::string>("Person.Walk.Start"); } catch (...) {}
 	try { loop_list = configLoader.get<std::string>("Person.Walk.Loop"); } catch (...) {}
+	// Paradas: waypoints (mismos numeros que la ruta) donde espera Person.Walk.StopSeconds
+	std::string stop_list;
+	try { stop_list = configLoader.get<std::string>("Person.Walk.Stops"); } catch (...) {}
+	for (const auto &def : split_route(stop_list))
+		walk_stops.insert(def);
+	try { walk_stop_seconds = static_cast<float>(configLoader.get<double>("Person.Walk.StopSeconds")); } catch (...) {}
+	try { walk_leash = static_cast<float>(configLoader.get<double>("Person.Walk.Leash")); } catch (...) {}
 	walk_route = split_route(start_list);
 	walk_loop_start = walk_route.size();
 	for (const auto &def : split_route(loop_list))
@@ -113,7 +122,10 @@ void SpecificWorker::initialize()
 		for (size_t i = 0; i < walk_route.size(); ++i)
 			std::cout << (i == walk_loop_start ? " | " : " ") << walk_route[i];
 		std::cout << " (bucle desde " << (walk_loop_start < walk_route.size() ? walk_route[walk_loop_start] : "-")
-		          << "), " << walk_speed << " m/s" << std::endl;
+		          << "), " << walk_speed << " m/s; paradas:";
+		for (const auto &def : walk_stops)
+			std::cout << " " << def;
+		std::cout << " (" << walk_stop_seconds << " s); correa " << walk_leash << " m" << std::endl;
 	}
 
 	last_relative_pose = get_person_relative_position();
@@ -380,6 +392,24 @@ std::vector<float> SpecificWorker::apply_person_memory(const std::vector<float>&
 			person_memory_y = robot_y - detected[1] * s + detected[0] * c;
 			person_memory_z = detected[2];
 			person_memory_stamp = now;
+			// Velocidad en root: desplazamiento en la ventana de PERSON_VELOCITY_WINDOW (la deteccion tiene ruido)
+			person_track.push_back({now, person_memory_x, person_memory_y});
+			while (person_track.size() > 2 && std::chrono::duration<float>(now - person_track[1].t).count() >= PERSON_VELOCITY_WINDOW)
+				person_track.pop_front();
+			const float span = std::chrono::duration<float>(now - person_track.front().t).count();
+			if (span >= 0.5f * PERSON_VELOCITY_WINDOW)
+			{
+				person_velocity_x = (person_memory_x - person_track.front().x) / span;
+				person_velocity_y = (person_memory_y - person_track.front().y) / span;
+				const float speed = std::hypot(person_velocity_x, person_velocity_y);
+				if (speed < PERSON_MIN_SPEED)
+					person_velocity_x = person_velocity_y = 0.f;
+				else if (speed > PERSON_MAX_SPEED)
+				{
+					person_velocity_x *= PERSON_MAX_SPEED / speed;
+					person_velocity_y *= PERSON_MAX_SPEED / speed;
+				}
+			}
 			person_memory_valid = true;
 			person_memory_expired_warned = false;
 		}
@@ -388,7 +418,10 @@ std::vector<float> SpecificWorker::apply_person_memory(const std::vector<float>&
 
 	// Un salto retenido no es perder a la persona: perceived se queda como estaba.
 	if (!held)
+	{
 		set_person_perceived(false);
+		person_track.clear();   // la velocidad guardada se conserva para la prediccion
+	}
 	const float age = std::chrono::duration<float>(now - person_memory_stamp).count();
 	if (!person_memory_valid || !have_pose || age > PERSON_MEMORY_MAX_AGE)
 	{
@@ -400,9 +433,11 @@ std::vector<float> SpecificWorker::apply_person_memory(const std::vector<float>&
 		return detected;   // ceros: ausencia de dato
 	}
 
-	// Posicion recordada vista desde la pose actual: el robot se gira hacia donde la vio por ultima vez.
-	const float dx = person_memory_x - robot_x;
-	const float dy = person_memory_y - robot_y;
+	// Posicion recordada, adelantada con su ultima velocidad hasta PERSON_PREDICT_SECONDS: al perderla en
+	// un giro el robot va hacia donde se fue y no solo hacia donde la vio. Vista desde la pose actual.
+	const float ahead = std::min(age, PERSON_PREDICT_SECONDS);
+	const float dx = person_memory_x + person_velocity_x * ahead - robot_x;
+	const float dy = person_memory_y + person_velocity_y * ahead - robot_y;
 	return {dx * s + dy * c, dx * c - dy * s, person_memory_z};
 }
 
@@ -795,36 +830,30 @@ void SpecificWorker::refresh_waypoints()
 
 void SpecificWorker::walk_person()
 {
-	// Activo solo con la afordance follow_me aceptada (aff_interacting = true)
-	bool active = false;
-	if (auto aff = G->get_node("follow_me"); aff.has_value())
-	{
-		auto interacting = G->get_attrib_by_name<aff_interacting_att>(aff.value());
-		active = interacting.has_value() && interacting.value();
-	}
 	const auto now = std::chrono::steady_clock::now();
-
-	if (active != walk_active)
+	// Arranque: la primera follow_me aceptada (aff_interacting = true). Despues la persona camina sola,
+	// sin depender de las misiones: las paradas cierran follow_person y ella tiene que poder seguir.
+	if (!walk_active)
 	{
-		walk_active = active;
-		if (!active)
+		bool accepted = false;
+		if (auto aff = G->get_node("follow_me"); aff.has_value())
 		{
-			std::cout << "[paseo] pausado en " << walk_route[walk_index] << std::endl;
-			return;
+			auto interacting = G->get_attrib_by_name<aff_interacting_att>(aff.value());
+			accepted = interacting.has_value() && interacting.value();
 		}
-		// Arranque o reanudacion: se parte de la pose real (puede haberse movido a mano) y se releen todos
+		if (!accepted)
+			return;
+		// Se parte de la pose real (puede haberse movido a mano) y se releen todos los waypoints
 		try
 		{
 			const auto pose = webots2robocomp_proxy->getObjectPose(person_def);
 			if (pose.position.x == 0.f && pose.position.y == 0.f && pose.position.z == 0.f)
-			{
-				walk_active = false;   // ausencia de dato: se reintenta en el siguiente ciclo
-				return;
-			}
+				return;   // ausencia de dato: se reintenta en el siguiente ciclo
 			walk_position = {pose.position.x / 1000.f, pose.position.y / 1000.f};
 			walk_z = pose.position.z / 1000.f;
 		}
-		catch (const Ice::Exception &e) { std::cout << "[paseo] sin pose de " << person_def << ": " << e.what() << std::endl; walk_active = false; return; }
+		catch (const Ice::Exception &e) { std::cout << "[paseo] sin pose de " << person_def << ": " << e.what() << std::endl; return; }
+		walk_active = true;
 		waypoints.clear();
 		refresh_waypoints();
 		waypoints_last_refresh = now;
@@ -832,8 +861,40 @@ void SpecificWorker::walk_person()
 		std::cout << "[paseo] activo: hacia " << walk_route[walk_index] << std::endl;
 		return;
 	}
-	if (!active)
-		return;
+
+	// Parada en un waypoint de Person.Walk.Stops: da tiempo a que follow_person se complete
+	if (walk_stopped)
+	{
+		walk_last_tick = now;
+		if (now < walk_stop_until)
+			return;
+		walk_stopped = false;
+		std::cout << "[paseo] fin de la parada; hacia " << walk_route[walk_index] << std::endl;
+	}
+
+	// Correa (pose real de Webots, ayuda de la prueba): si el robot se queda atras, espera. Cubre las
+	// fotos y la busqueda de la causa, y que no se escape del todo en los giros.
+	if (walk_leash > 0.f)
+	{
+		try
+		{
+			const auto robot_pose = webots2robocomp_proxy->getObjectPose(robot_def);
+			const bool valid = robot_pose.position.x != 0.f || robot_pose.position.y != 0.f || robot_pose.position.z != 0.f;
+			const float d = valid ? std::hypot(robot_pose.position.x / 1000.f - walk_position.x(),
+			                                   robot_pose.position.y / 1000.f - walk_position.y()) : 0.f;
+			// Histeresis: se para por encima de la correa y sigue por debajo de correa - WALK_LEASH_HYSTERESIS
+			const bool wait = valid && (walk_leash_waiting ? d > walk_leash - WALK_LEASH_HYSTERESIS : d > walk_leash);
+			if (wait != walk_leash_waiting)
+				std::cout << "[paseo] " << (wait ? "esperando al robot" : "el robot ya esta cerca, sigue") << " (a " << d << " m)" << std::endl;
+			walk_leash_waiting = wait;
+			if (wait)
+			{
+				walk_last_tick = now;
+				return;
+			}
+		}
+		catch (const Ice::Exception &e) { std::cout << "[paseo] sin pose de " << robot_def << ": " << e.what() << std::endl; }
+	}
 
 	// Relectura periodica de toda la ruta: mover un waypoint en Webots se aplica en marcha
 	if (std::chrono::duration<float>(now - waypoints_last_refresh).count() > WAYPOINT_REFRESH_PERIOD)
@@ -869,6 +930,12 @@ void SpecificWorker::walk_person()
 		// Sin Loop, al acabar Start se queda en el ultimo
 		const size_t next = walk_index + 1 < walk_route.size() ? walk_index + 1
 		                  : (walk_loop_start < walk_route.size() ? walk_loop_start : walk_index);
+		if (walk_stops.contains(target_def) && next != walk_index)
+		{
+			walk_stopped = true;
+			walk_stop_until = now + std::chrono::milliseconds(static_cast<int>(walk_stop_seconds * 1000.f));
+			std::cout << "[paseo] parada en " << target_def << " durante " << walk_stop_seconds << " s" << std::endl;
+		}
 		if (next != walk_index)
 		{
 			std::cout << "[paseo] llegada a " << target_def << " -> " << walk_route[next] << std::endl;
