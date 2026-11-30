@@ -272,7 +272,8 @@ std::vector<float> SpecificWorker::get_person_relative_position()
 		// float theta = q.toRotationMatrix().eulerAngles(0, 1, 2)[2];
 		float theta = std::atan2(2.f * (q.w() * q.z() + q.x() * q.y()), 1.f - 2.f * (q.y() * q.y() + q.z() * q.z()));
 		float local_x = -std::sin(theta) * dx + std::cos(theta) * dy;
-		float local_y = -std::cos(theta) * dx - std::sin(theta) * dy;
+		// Lateral (x derecha del robot): eje perpendicular al avance (-sin, cos)
+		float local_y = std::cos(theta) * dx + std::sin(theta) * dy;
 
 		relative_position = {local_y, local_x, dz};
 
