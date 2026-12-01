@@ -359,11 +359,12 @@ private:
 	std::chrono::steady_clock::time_point nav_last_time;
 
 	// ---- Obstaculos del lidar (paredes, cajas: lo que no esta en el DSR) ----
-	// Montaje de Shadow.proto: los dos lidars van invertidos con la misma rotacion, que lleva el
-	// punto del dispositivo (x, y, z) al cuerpo como (y, x, -z); el cuerpo es x derecha, y avance.
-	// Solo simulacion: en el robot real el componente del lidar entrega otro marco.
-	struct LidarMount { const char *name; float tx, ty, tz; };
-	static constexpr LidarMount LIDAR_MOUNTS[] = {{"helios", 0.f, -0.155f, 1.075f}, {"bpearl", 0.f, 0.14f, 0.67f}};
+	// Fuente: lidar3DFilter, igual en simulacion y en el real (helios + bpearl ya combinados, en el marco
+	// del robot y sin el propio robot, suelo ni techo). Entrega milimetros: se pasan a metros al leer.
+	// Cualquier nombre salvo "all"/"invalid" devuelve los puntos validos.
+	struct LidarSource { const char *name; };
+	static constexpr LidarSource LIDAR_SOURCES[] = {{"valid"}};
+	static constexpr float LIDAR_MM_TO_M = 0.001f;
 	static constexpr int   LIDAR_BINS = 180;                   // sectores de 2 grados: el punto mas cercano de cada uno
 	static constexpr float LIDAR_READ_PERIOD = 0.04f;          // segundos; el lidar publica a 20 Hz
 	static constexpr float LIDAR_STALE_SECONDS = 0.5f;         // sin datos nuevos en este tiempo se avisa
@@ -382,7 +383,7 @@ private:
 	// Persistencia: un punto solo cuenta si la lectura anterior del mismo lidar tenia otro en su celda
 	// o en una vecina (rejilla de LIDAR_PERSIST_CELL). Quita retornos sueltos de una sola lectura.
 	static constexpr float LIDAR_PERSIST_CELL = 0.15f;         // metros
-	static constexpr size_t LIDAR_N_MOUNTS = 2;
+	static constexpr size_t LIDAR_N_MOUNTS = std::size(LIDAR_SOURCES);
 	std::array<std::unordered_set<int64_t>, LIDAR_N_MOUNTS> lidar_prev_cells;
 	std::array<std::vector<LidarPoint>, LIDAR_N_MOUNTS> lidar_mount_points;   // ultimos confirmados de cada lidar
 	std::array<std::vector<LidarPoint>, LIDAR_N_MOUNTS> lidar_mount_target_points;   // confirmados junto al objetivo (linea de vista)

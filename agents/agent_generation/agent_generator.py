@@ -55,9 +55,11 @@ def generate_agent(cause_name: str, output_path: str, agent_id: int = 20) -> boo
         with open(out_dir / "src" / "specificworker.py", "w", encoding="utf-8") as f:
             f.write(specific_worker_template.render(concept_name=cause_name))
 
-        # Generate config file
-        with open(out_dir / "etc" / "config", "w", encoding="utf-8") as f:
-            f.write(config_template.render(concept_name=cause_name, agent_id=agent_id))
+        # Configs: etc/config (robot real) y etc/config_sim (Webots: solo cambia Simulated, que activa las
+        # referencias reales de Webots para las metricas)
+        for name, simulated in (("config", False), ("config_sim", True)):
+            with open(out_dir / "etc" / name, "w", encoding="utf-8") as f:
+                f.write(config_template.render(concept_name=cause_name, agent_id=agent_id, simulated=simulated))
 
         return True
 

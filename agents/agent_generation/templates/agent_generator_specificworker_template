@@ -231,48 +231,47 @@ class SpecificWorker(GenericWorker):
         return any(abs(x - y) > atol for x, y in zip(a, b))
 
     def get_relative_position(self, concept_node):
-        """Relative position between the robot and CONCEPT_NAME, in the robot's local frame
-        (meters). Simulated: simulated_position, i.e. what the simulation estimated, against the
-        robot's Webots pose. Real: TODO, needs a CONCEPT_NAME label from ImageSegmentation (not
-        trained yet)."""
-        relative_position = [0.0, 0.0, 0.0]
+        """Posicion del concepto en el marco del robot (metros): su posicion en el mundo (simulated_position
+        al principio, ajustada despues con las detecciones, concept_world_position) frente a la pose del
+        robot del DSR. Igual en simulacion y en el real. Es el objetivo al que se aproxima el robot y el
+        obstaculo que esquiva."""
+        wp = self.concept_world_position(concept_node)
+        if wp is None:
+            return self.last_relative_pose
+        robot_pose = self.robot_world_pose()
+        if robot_pose is None:
+            return self.last_relative_pose
+        return self.relative_from_world(wp, robot_pose)
 
-        if self.simulated:
-            # El concepto se situa donde lo estima este agente: simulated_position al principio,
-            # ajustada despues con las detecciones (concept_world_position). Es el objetivo al
-            # que se aproxima el robot y el obstaculo que esquiva.
-            wp = self.concept_world_position(concept_node)
-            if wp is None:
-                return self.last_relative_pose
-
-            try:
-                robot_pose = self.webots2robocomp_proxy.getObjectPose(self.robot_def)
-            except Exception as e:
-                console.print(f"Sin pose de Webots ({e}); se mantiene la última RT.", style="bold red")
-                return self.last_relative_pose
-            relative_position = self.relative_from_world(wp, robot_pose)
-        else:
-            # TODO: no trained detector for CONCEPT_NAME yet. Wire this up once a real detector
-            # exists; until then this branch returns [0,0,0] and never publishes on the real robot.
-            segmented_objects = self.imagesegmentation_proxy.getSegmentedObjects(True, False)
-            for obj in segmented_objects:
-                if obj.label == CONCEPT_NAME:
-                    pc = obj.points3D
-                    if len(pc.X) > 0:
-                        relative_position = [pc.X[0], pc.Y[0], pc.Z[0]]
-                    break
-
-        return relative_position
+    def robot_world_pose(self):
+        """Pose del robot (posicion en metros, cuaternion [x, y, z, w]) en el marco del mundo del agente,
+        desde la RT root->robot del DSR. Deshace el intercambio x/y de auto_localization(), como
+        get_root_to_camera_transform, asi que las detecciones y las RT comparten marco. None sin RT."""
+        robot_node = self.g.get_node("robot")
+        root_node = self.g.get_node("root")
+        if robot_node is None or root_node is None:
+            return None
+        rt_edge = self.g.get_edge(root_node.id, robot_node.id, "RT")
+        if rt_edge is None or "rt_translation" not in rt_edge.attrs or "rt_quaternion" not in rt_edge.attrs:
+            return None
+        try:
+            t = self.rt_api.get_translation(root_node.id, robot_node.id)
+        except Exception:
+            t = None
+        # La RT lleva un buffer de 5 muestras: get_translation da la actual; a pelo solo como respaldo
+        t = np.asarray(t if t is not None else rt_edge.attrs["rt_translation"].value, dtype=float).flatten()
+        position = [float(t[1]), float(t[0]), float(t[2])]
+        quaternion = [float(v) for v in rt_edge.attrs["rt_quaternion"].value][:4]
+        return position, quaternion
 
     def relative_from_world(self, world_m, robot_pose):
         """Punto del mundo (metros) en el marco del robot, con la convencion de la RT."""
-        # world en metros; getObjectPose devuelve milimetros.
-        dx = float(world_m[0]) - robot_pose.position.x / 1000.0
-        dy = float(world_m[1]) - robot_pose.position.y / 1000.0
-        dz = float(world_m[2]) - robot_pose.position.z / 1000.0
+        (rx, ry, rz), (qx, qy, qz, qw) = robot_pose
+        dx = float(world_m[0]) - rx
+        dy = float(world_m[1]) - ry
+        dz = float(world_m[2]) - rz
 
-        q = robot_pose.orientation
-        theta = math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+        theta = math.atan2(2.0 * (qw * qz + qx * qy), 1.0 - 2.0 * (qy * qy + qz * qz))
         local_x = -math.sin(theta) * dx + math.cos(theta) * dy
         local_y = -math.cos(theta) * dx - math.sin(theta) * dy
 
@@ -408,14 +407,11 @@ class SpecificWorker(GenericWorker):
         """RT robot -> cada instancia confirmada (salvo el concepto, que va por su camino): la
         posicion en el mundo no cambia, pero el robot si, asi que se recalcula cada ciclo."""
         others = [i for i in self.instances if i["confirmed"] and i["name"] != CONCEPT_NAME]
-        if not others or not self.simulated:
-            return  # TODO real: pose del robot sin Webots
-        robot_node = self.g.get_node("robot")
-        if robot_node is None:
+        if not others:
             return
-        try:
-            robot_pose = self.webots2robocomp_proxy.getObjectPose(self.robot_def)
-        except Exception:
+        robot_node = self.g.get_node("robot")
+        robot_pose = self.robot_world_pose()
+        if robot_node is None or robot_pose is None:
             return
         for instance in others:
             node = self.g.get_node(instance["name"])
@@ -429,7 +425,7 @@ class SpecificWorker(GenericWorker):
     def real_objects(self):
         """Posiciones reales (XY, metros) de Real_def y de sus copias Real_def_1, _2... mientras
         resuelvan. Se piden una vez: los baches no se mueven. {} sin referencia."""
-        if self.real_objects_cache is not None or not self.real_def:
+        if self.real_objects_cache is not None or not self.real_def or not self.simulated:
             return self.real_objects_cache or {}
         found = {}
         for name in [self.real_def] + [f"{self.real_def}_{k}" for k in range(1, 20)]:
@@ -480,8 +476,8 @@ class SpecificWorker(GenericWorker):
         asi que las dos cosas se descartan: son ausencia de dato, no una posicion. Devuelve los dos
         marcos porque se compara contra dos cosas: 'world' contra simulated_position (resta
         directa) y 'relative' contra la RT, con su misma convencion."""
-        if not self.real_def:
-            return None
+        if not self.real_def or not self.simulated:
+            return None   # metricas contra Webots: en el real no hay referencia
 
         try:
             concept_pose = self.webots2robocomp_proxy.getObjectPose(self.real_def)
@@ -897,18 +893,11 @@ class SpecificWorker(GenericWorker):
     def get_root_to_camera_transform(self):
         """Compone la montura fija de la zed con la RT viva root->robot: transformada
         root->cámara 4x4 en metros, o None si falta algo en el grafo."""
-        robot_node = self.g.get_node("robot")
-        root_node = self.g.get_node("root")
-        if robot_node is None or root_node is None:
+        # Misma pose que las RT (robot_world_pose): antes leia rt_translation a pelo (hueco 0 del buffer)
+        robot_pose = self.robot_world_pose()
+        if robot_pose is None:
             return None
-
-        rt_edge = self.g.get_edge(root_node.id, robot_node.id, "RT")
-        if rt_edge is None or "rt_translation" not in rt_edge.attrs or "rt_quaternion" not in rt_edge.attrs:
-            return None
-
-        t = rt_edge.attrs["rt_translation"].value
-        translation = [float(t[1]), float(t[0]), float(t[2])]
-        qx, qy, qz, qw = rt_edge.attrs["rt_quaternion"].value
+        translation, (qx, qy, qz, qw) = robot_pose
 
         root_to_robot = _homogeneous_transform(_rotation_matrix_from_quaternion(qx, qy, qz, qw), translation)
         robot_to_camera = _homogeneous_transform(

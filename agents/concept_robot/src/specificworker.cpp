@@ -1248,7 +1248,7 @@ void SpecificWorker::draw_nav_debug()
 
 void SpecificWorker::update_lidar_obstacles(const DSR::Node &robot_node)
 {
-	if (!lidar_enabled || !simulated)
+	if (!lidar_enabled)
 		return;
 	const auto now = std::chrono::steady_clock::now();
 	if (std::chrono::duration<float>(now - lidar_last_read).count() < LIDAR_READ_PERIOD)
@@ -1274,16 +1274,16 @@ void SpecificWorker::update_lidar_obstacles(const DSR::Node &robot_node)
 	int kept = 0;
 	for (size_t m = 0; m < LIDAR_N_MOUNTS; ++m)
 	{
-		const auto &mount = LIDAR_MOUNTS[m];
+		const auto &mount = LIDAR_SOURCES[m];
 		RoboCompLidar3D::TData data;
 		try { data = lidar3d_proxy->getLidarData(mount.name, 0.f, 2.f * std::numbers::pi_v<float>, 1); }
 		catch (const Ice::Exception &e)
 		{
 			if (!lidar_stale_warned)
-				std::cerr << "Lidar " << mount.name << ": " << e.what() << std::endl;
+				std::cerr << "Lidar (lidar3DFilter): " << e.what() << "; se navega sin lidar. Revisar la cadena lidar3D (helios, bpearl) -> lidar3DFilter." << std::endl;
 			continue;
 		}
-		// El puente devuelve vacio si no hay muestra nueva desde la ultima lectura: se mantiene la anterior.
+		// Sin puntos (sin muestra nueva): se mantiene la lectura anterior.
 		if (data.points.empty())
 			continue;
 		got_data = true;
@@ -1297,7 +1297,7 @@ void SpecificWorker::update_lidar_obstacles(const DSR::Node &robot_node)
 		std::unordered_map<int64_t, int> scan_cells;
 		for (const auto &p : data.points)
 		{
-			const float x = p.y + mount.tx, y = p.x + mount.ty, z = -p.z + mount.tz;
+			const float x = p.x * LIDAR_MM_TO_M, y = p.y * LIDAR_MM_TO_M, z = p.z * LIDAR_MM_TO_M;
 			const float d = std::hypot(x, y);
 			if (z >= lidar_min_height && z <= lidar_max_height && d >= lidar_self_radius && d <= lidar_max_range)
 				++scan_cells[cell_key(static_cast<int>(std::floor(x / LIDAR_PERSIST_CELL)),
@@ -1305,7 +1305,7 @@ void SpecificWorker::update_lidar_obstacles(const DSR::Node &robot_node)
 		}
 		for (const auto &p : data.points)
 		{
-			const float x = p.y + mount.tx, y = p.x + mount.ty, z = -p.z + mount.tz;
+			const float x = p.x * LIDAR_MM_TO_M, y = p.y * LIDAR_MM_TO_M, z = p.z * LIDAR_MM_TO_M;
 			const float d = std::hypot(x, y);
 			if (z < lidar_min_height && d >= lidar_self_radius && std::abs(x) < LIDAR_LOW_CORRIDOR_HALF
 			    && y > 0.f && y < LIDAR_LOW_CORRIDOR_LENGTH && (!low_front || z > low_front->z))
@@ -2037,7 +2037,7 @@ std::optional<SpecificWorker::LidarPoint> SpecificWorker::wall_between_robot_and
 	// Puntos del lidar (los obstaculos y los que se excluyen junto al objetivo) agrupados por angulo; un
 	// tramo de muro (>= FOLLOW_LOS_WALL_LENGTH) tapa si cruza la recta al objetivo antes de llegar a el,
 	// o si el objetivo esta encima del tramo.
-	if (!lidar_enabled || !simulated || !lidar_target)
+	if (!lidar_enabled || !lidar_target)
 		return std::nullopt;
 	std::vector<LidarPoint> pts = lidar_points;
 	for (const auto &mount_pts : lidar_mount_target_points)

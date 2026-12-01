@@ -110,6 +110,8 @@ class SpecificWorker(GenericWorker):
     def __init__(self, proxy_map, configData, startup_check=False):
         super(SpecificWorker, self).__init__(proxy_map, configData)
         self.Period = configData["Period"]["Compute"]
+        # Config con el que se lanza el agente del concepto generado: etc/config (real) o etc/config_sim
+        self.concept_agent_config = str(configData.get("ConceptAgent", {}).get("Config", "etc/config")).strip('"')
         # Two DSR graphs, as the inner simulator: the working memory and the episodic one, where
         # the "Follow Person" mission publishes the path of its recording. With a single graph in
         # the config, there is no episodic one and the generation v2 cannot find the episode.
@@ -489,9 +491,9 @@ class SpecificWorker(GenericWorker):
         log_dir = os.path.join(agent_dir, "logs")
         os.makedirs(log_dir, exist_ok=True)
         log_path = os.path.join(log_dir, f"{time.strftime('%Y%m%d_%H%M%S')}.log")
-        subprocess.Popen(["bin/" + agent_name, "etc/config"], cwd=agent_dir,
+        subprocess.Popen(["bin/" + agent_name, self.concept_agent_config], cwd=agent_dir,
                          stdout=open(log_path, "w"), stderr=subprocess.STDOUT)
-        console.print(f"{agent_name} generated and launched from {agent_dir} (log: {log_path}).", style="bold green")
+        console.print(f"{agent_name} generated and launched from {agent_dir} with {self.concept_agent_config} (log: {log_path}).", style="bold green")
         return True
 
     def _resolve_unexplained_cycle(self, intention_node) -> None:

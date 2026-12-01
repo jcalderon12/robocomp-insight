@@ -32,6 +32,10 @@ Agent.episodic.3d = false
 Period.Compute = 100
 Period.Emergency = 500
 
+# Config con el que se lanza el agente del concepto generado (concept_<causa>): etc/config en el robot
+# real, etc/config_sim en Webots (config_sim de semantic)
+ConceptAgent.Config = "etc/config"
+
 Component.Debug.Verbose = true
 
 Ice.Warn.Connections = "0"

@@ -21,6 +21,27 @@
         "buildable": false
     },
     {
+        "name": "lidar_helios",
+        "directory": "$ROBOCOMP/components/robocomp-robolab/components/hardware/laser/lidar3D",
+        "command": "bin/Lidar3D etc/config_helios_jetson",
+        "restart": false,
+        "buildable": false
+    },
+    {
+        "name": "lidar_bpearl",
+        "directory": "$ROBOCOMP/components/robocomp-robolab/components/hardware/laser/lidar3D",
+        "command": "bin/Lidar3D etc/config_pearl_jetson",
+        "restart": false,
+        "buildable": false
+    },
+    {
+        "name": "lidar_filter",
+        "directory": "$ROBOCOMP/components/robocomp-robolab/components/hardware/laser/lidar3DFilter",
+        "command": "bin/lidar3DFilter etc/config_shadow",
+        "restart": false,
+        "buildable": false
+    },
+    {
         "name": "mission_controller",
         "directory": "$ROBOCOMP/components/robocomp-insight/agents/mission_controller",
         "command": "bin/mission_controller etc/config",

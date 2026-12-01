@@ -30,7 +30,8 @@ Ice.Trace.Network = "0"
 Ice.Trace.Protocol = "0"
 Ice.MessageSizeMax = "20004800"
 
-Simulated = true
+# Solo metricas: con true se leen de Webots las referencias reales (Real_def). Las RT usan siempre el DSR.
+Simulated = {{ "true" if simulated else "false" }}
 
 # Misión de fotos: este agente dispara en cada parada del giro. Expected_size_m es el tamaño de reserva
 # si no llega concept_size; Label_margin_factor escala el margen con el que la validacion espera a

@@ -1,86 +1,107 @@
 [
     {
-        "name": "webots",
+        "name": "0. webots",
         "directory": ".",
         "command": "webots $ROBOCOMP/components/webots-shadow/worlds/SimpleWorld_Bump.wbt",
         "restart": false,
         "buildable": false
     },
     {
-        "name": "rcnode",
+        "name": "1. rcnode",
         "directory": ".",
         "command": "bash $ROBOCOMP/tools/rcnode/rcnode.sh",
         "restart": false,
         "buildable": false
     },
     {
-        "name": "bridge",
+        "name": "2. bridge",
         "directory": "$ROBOCOMP/components/webots-bridge",
-        "command": "bin/Webots2Robocomp etc/config",
+        "command": "bin/Webots2Robocomp etc/config.toml",
         "restart": false,
         "buildable": false
     },
     {
-        "name": "mission_controller",
+        "name": "l. helios",
+        "directory": "$ROBOCOMP/components/robocomp-robolab/components/hardware/laser/lidar3D",
+        "command": "bin/Lidar3D etc/config_helios_webots",
+        "restart": false,
+        "buildable": false
+    },
+    {
+        "name": "l. bpearl",
+        "directory": "$ROBOCOMP/components/robocomp-robolab/components/hardware/laser/lidar3D",
+        "command": "bin/Lidar3D etc/config_pearl_webots",
+        "restart": false,
+        "buildable": false
+    },
+    {
+        "name": "l. lfilter",
+        "directory": "$ROBOCOMP/components/robocomp-robolab/components/hardware/laser/lidar3DFilter",
+        "command": "bin/lidar3DFilter etc/config_shadow_webots",
+        "restart": false,
+        "buildable": false
+    },
+    {
+        "name": "m. controller",
         "directory": "$ROBOCOMP/components/robocomp-insight/agents/mission_controller",
         "command": "bin/mission_controller etc/config",
         "restart": false,
         "buildable": true
     },
     {
-        "name": "episodic_memory",
+        "name": "m. episodic_mem",
         "directory": "$ROBOCOMP/components/robocomp-insight/agents/episodic_memory",
         "command": "bin/episodic_memory etc/config",
         "restart": false,
         "buildable": true
     },
     {
-        "name": "inner_simulator",
+        "name": "s. inner",
         "directory": "$ROBOCOMP/components/robocomp-insight/agents/inner_simulator",
         "command": "bin/inner_simulator etc/config",
         "restart": false,
         "buildable": true
     },
     {
-        "name": "concept_robot",
+        "name": "c. robot",
         "directory": "$ROBOCOMP/components/robocomp-insight/agents/concept_robot",
         "command": "bin/concept_robot etc/config_sim",
         "restart": false,
         "buildable": true
     },
     {
-        "name": "concept_bottle",
+        "name": "c. bottle",
         "directory": "$ROBOCOMP/components/robocomp-insight/agents/concept_bottle",
         "command": "bin/concept_bottle etc/config_sim",
         "restart": false,
         "buildable": true
     },
     {
-        "name": "zed_component",
+        "name": "4. zed",
         "directory": "$ROBOCOMP/components/robocomp-shadow/insect/zed_component",
         "command": "bin/zed_component etc/config_sim.toml",
         "restart": false,
         "buildable": false
     },
     {
-        "name": "vision_segmentation",
+        "name": "3. vision_segmentation",
         "directory": "$ROBOCOMP/components/robocomp-robolab/components/detection/vision_segmentation",
         "command": "bin/vision_segmentation etc/config_shadow",
         "restart": false,
         "buildable": false
     },
     {
-        "name": "concept_person",
+        "name": "c. person",
         "directory": "$ROBOCOMP/components/robocomp-insight/agents/concept_person",
-        "command": "bin/concept_person etc/config_sim",
+        "command": "bin/concept_person etc/config_path",
         "restart": false,
         "buildable": true
     },
     {
-        "name": "semantic",
+        "name": "s. semantic",
         "directory": "$ROBOCOMP/components/robocomp-insight/agents/semantic",
-        "command": "bin/semantic etc/config",
+        "command": "bin/semantic etc/config_sim",
         "restart": false,
         "buildable": true
     }
-  ]
+]
