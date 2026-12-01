@@ -1,45 +1,66 @@
 [
     {
-        "name": "Shadow Base",
+        "name": "1.Shadow Base",
         "directory": "$ROBOCOMP/components/robocomp-shadow/components/SVD48VBase",
         "command": "bin/SVD48VBase etc/config_diferential",
         "restart": false,
         "buildable": false
     },
     {
-        "name": "rcnode",
+        "name": "0.rcnode",
         "directory": ".",
         "command": "bash $ROBOCOMP/tools/rcnode/rcnode.sh",
         "restart": false,
         "buildable": false
     },
     {
-        "name": "IMU",
+        "name": "2.IMU",
         "directory": "$ROBOCOMP/components/robocomp-shadow/components/imu_phidget",
         "command": "bin/imu_phidget etc/config",
         "restart": false,
         "buildable": false
     },
     {
-        "name": "lidar_helios",
-        "directory": "$ROBOCOMP/components/robocomp-robolab/components/hardware/laser/lidar3D",
-        "command": "bin/Lidar3D etc/config_helios_jetson",
+        "name": "3.zed_component",
+        "directory": "$ROBOCOMP/components/robocomp-shadow/insect/zed_component",
+        "command": "bin/zed_component etc/config.toml",
         "restart": false,
         "buildable": false
     },
     {
-        "name": "lidar_bpearl",
-        "directory": "$ROBOCOMP/components/robocomp-robolab/components/hardware/laser/lidar3D",
-        "command": "bin/Lidar3D etc/config_pearl_jetson",
+        "name": "4.vision_segmentation",
+        "directory": "$ROBOCOMP/components/robocomp-robolab/components/detection/vision_segmentation",
+        "command": "bin/vision_segmentation etc/config_shadow",
         "restart": false,
         "buildable": false
     },
     {
-        "name": "lidar_filter",
+        "name": "5.L3D-Pearl",
+        "directory": "$ROBOCOMP/components/robocomp-robolab/components/hardware/laser/lidar3D",
+        "command": "bin/Lidar3D etc/config_pearl_real",
+        "restart": false,
+        "buildable": false
+    },
+    {
+        "name": "6.L3D-Helios",
+        "directory": "$ROBOCOMP/components/robocomp-robolab/components/hardware/laser/lidar3D",
+        "command": "bin/Lidar3D etc/config_helios_flip_real",
+        "restart": false,
+        "buildable": false
+    },
+    {
+        "name": "7.L3D-Filtered",
         "directory": "$ROBOCOMP/components/robocomp-robolab/components/hardware/laser/lidar3DFilter",
         "command": "bin/lidar3DFilter etc/config_shadow",
         "restart": false,
         "buildable": false
+    },
+    {
+        "name": "8.joystick",
+        "directory": "$ROBOCOMP/components/robocomp-robolab/components/hardware/external_control/python_xbox_controller",
+        "command": "bin/python_xbox_controller etc/config",
+        "restart": false,
+        "buildable": true
     },
     {
         "name": "mission_controller",
@@ -77,20 +98,6 @@
         "buildable": true
     },
     {
-        "name": "zed_component",
-        "directory": "$ROBOCOMP/components/robocomp-shadow/insect/zed_component",
-        "command": "bin/zed_component etc/config.toml",
-        "restart": false,
-        "buildable": false
-    },
-    {
-        "name": "vision_segmentation",
-        "directory": "$ROBOCOMP/components/robocomp-robolab/components/detection/vision_segmentation",
-        "command": "bin/vision_segmentation etc/config_shadow",
-        "restart": false,
-        "buildable": false
-    },
-    {
         "name": "concept_person",
         "directory": "$ROBOCOMP/components/robocomp-insight/agents/concept_person",
         "command": "bin/concept_person etc/config",
@@ -103,19 +110,5 @@
         "command": "bin/semantic etc/config",
         "restart": false,
         "buildable": true
-    },
-    {
-        "name": "joystick",
-        "directory": "$ROBOCOMP/components/robocomp-robolab/components/hardware/external_control/python_xbox_controller",
-        "command": "bin/python_xbox_controller etc/config",
-        "restart": false,
-        "buildable": true
-    },
-    {
-        "name": "vision_sam",
-        "directory": "$ROBOCOMP/components/robocomp-insight/agents/vision_sam",
-        "command": "bin/vision_sam etc/config",
-        "restart": false,
-        "buildable": true
-    }
-]
+    }   
+  ]
