@@ -377,8 +377,6 @@ void SpecificWorker::initialize()
 	try { autopilot_continuous = configLoader.get<bool>("Autopilot_continuous"); } catch (...) {}
 	try { departure_distance = configLoader.get<double>("Autopilot_departure_distance"); } catch (...) {}
 	try { departure_seconds = configLoader.get<double>("Autopilot_departure_seconds"); } catch (...) {}
-	try { departure_lost_seconds = configLoader.get<double>("Autopilot_departure_lost_seconds"); } catch (...) {}
-	try { departure_lost_retries = configLoader.get<int>("Autopilot_departure_lost_retries"); } catch (...) {}
 	std::cout << "Autopilot continuous: " << autopilot_continuous << " (nuevo follow_person con la persona a > "
 	          << departure_distance << " m durante " << departure_seconds << " s)" << std::endl;
 	rt_api = G->get_rt_api();
@@ -1566,7 +1564,6 @@ void SpecificWorker::end_autopilot_pass(const std::string &reason)
 	photos_done = false;
 	unexplained_seen_at.reset();
 	departure_since.reset();
-	departure_lost_since.reset();
 }
 
 bool SpecificWorker::affordance_photographed(uint64_t affordance_id) const
@@ -1586,15 +1583,7 @@ bool SpecificWorker::affordance_photographed(uint64_t affordance_id) const
 void SpecificWorker::monitor_person_departure()
 {
 	// Solo sin nada en marcha ni pendiente: las fotos y la busqueda de la causa tienen prioridad
-	auto reset = [this] { departure_since.reset(); departure_lost_since.reset(); };
-	// Verla en cualquier momento (tambien durante una mision) rearma los reintentos por perdida
-	if (auto person = G->get_node("person"); person.has_value())
-		if (auto att = person->attrs().find("perceived"); att != person->attrs().end())
-			if (auto v = std::get_if<bool>(&att->second.value()); v && *v)
-			{
-				departure_lost_count = 0;
-				departure_lost_exhausted_warned = false;
-			}
+	auto reset = [this] { departure_since.reset(); };
 	if (active_mission_row >= 0 || waiting_mission_row >= 0 || handshake_waiting_mission_id != 0
 	    || mission_scheduler.getActiveMissionId() != 0 || (unexplained_node_exists() && !concept_known()))
 		return reset();
@@ -1611,30 +1600,8 @@ void SpecificWorker::monitor_person_departure()
 	bool perceived = true;
 	if (auto att = person_opt->attrs().find("perceived"); att != person_opt->attrs().end())
 		try { perceived = std::get<bool>(att->second.value()); } catch (const std::bad_variant_access &) {}
-	// Fuera de la vista tambien es irse (p. ej. pasa junto al robot parado): el follow_person nuevo la busca
 	if (!perceived)
-	{
-		departure_since.reset();
-		// Tope de misiones seguidas por perdida: despues, quieto hasta que reaparezca
-		if (departure_lost_count >= departure_lost_retries)
-		{
-			if (!departure_lost_exhausted_warned)
-				std::cout << "[AUTOPILOT] " << departure_lost_count << " busquedas sin encontrarla: se espera a que reaparezca." << std::endl;
-			departure_lost_exhausted_warned = true;
-			return;
-		}
-		if (!departure_lost_since.has_value())
-			departure_lost_since = now;
-		if (std::chrono::duration<double>(now - *departure_lost_since).count() < departure_lost_seconds)
-			return;
-		std::cout << "[AUTOPILOT] Persona fuera de la vista " << departure_lost_seconds << " s: nuevo follow_person para buscarla (intento "
-		          << departure_lost_count + 1 << "/" << departure_lost_retries << ")." << std::endl;
-		departure_lost_since.reset();
-		++departure_lost_count;
-		create_or_check_follow_person_mission();
-		return;
-	}
-	departure_lost_since.reset();
+		return reset();
 	auto t_opt = rt_api->get_translation(robot_opt.value(), person_opt->id());
 	if (!t_opt.has_value())
 		return reset();

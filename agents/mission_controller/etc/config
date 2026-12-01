@@ -47,10 +47,7 @@ Autopilot_loss_recording_seconds = 5.0
 Autopilot_continuous = true
 Autopilot_departure_distance = 2.0
 Autopilot_departure_seconds = 1.0
-# Persona fuera de la vista (s) tras una pasada: tambien crea follow_person (que la busca)
-Autopilot_departure_lost_seconds = 3.0
-# Maximo de follow_person seguidos por perdida; se rearma al volver a verla
-Autopilot_departure_lost_retries = 2
+
 
 Component.Debug.Verbose = true
 

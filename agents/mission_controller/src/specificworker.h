@@ -189,11 +189,6 @@ private:
 	double departure_distance = 2.0;   // Autopilot_departure_distance (m)
 	double departure_seconds = 1.0;    // Autopilot_departure_seconds: tiempo seguido por encima
 	std::optional<std::chrono::steady_clock::time_point> departure_since;
-	double departure_lost_seconds = 3.0;   // Autopilot_departure_lost_seconds: sin verla tras una pasada
-	std::optional<std::chrono::steady_clock::time_point> departure_lost_since;
-	int departure_lost_retries = 2;    // Autopilot_departure_lost_retries: misiones seguidas por perdida
-	int departure_lost_count = 0;      // lanzadas desde la ultima vez que se la vio
-	bool departure_lost_exhausted_warned = false;
 	std::unique_ptr<DSR::RT_API> rt_api;
 	void monitor_person_departure();
 	void end_autopilot_pass(const std::string &reason);
