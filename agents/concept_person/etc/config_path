@@ -1,0 +1,60 @@
+# This property is used by the clients to connect to IceStorm.
+Proxies.TopicManager = "IceStorm/TopicManager:default -p 9999"
+
+# Proxies for required interfaces
+Proxies.ImageSegmentation = "imagesegmentation:tcp -h localhost -p 14111"
+Proxies.Webots2Robocomp = "webots2robocomp:tcp -h localhost -p 10006"
+
+# Endpoints for subscriptions interfaces
+Endpoints.VisualElementsPubTopic = "tcp -p 0"
+Endpoints.VisualElementsPubPrefix = ""
+
+
+# --- Common Agent Data ---
+Agent.id = 4
+Agent.name = "concept_person"
+
+# --- Single Instance Configuration ---
+# Use this if you only have one graph.
+Agent.configFile = ""
+Agent.domain = 0
+Agent.tree = false
+Agent.graph = false
+Agent.2d = false
+Agent.3d = false
+
+# --- Multiple Instance Template ---
+# If you define sub-instances, the single instance config above will be ignored.
+# Agent.instance_name.configFile = ""
+# Agent.instance_name.domain = 1
+# Agent.instance_name.tree = true
+# Agent.instance_name.graph = true
+# Agent.instance_name.2d = true
+# Agent.instance_name.3d = true
+
+Period.Compute = 100
+Period.Emergency = 500
+
+Component.Debug.Verbose = false
+
+Ice.Warn.Connections = "0"
+Ice.Trace.Network = "0"
+Ice.Trace.Protocol = "0"
+Ice.MessageSizeMax = "20004800"
+
+Simulated = false
+print_extra_info = false
+# Como etc/config (pose de la camara, Simulated = false) mas el paseo de la persona en Webots (walk_person(),
+# activado a mano): arranca con la primera follow_me aceptada; waypoints
+# Pose del mundo con DEF Prefix+numero (moverlos en Webots se aplica en marcha). Start se hace una vez;
+# despues Loop en bucle. Speed en m/s.
+Person.Walk.Enabled = true
+Person.Walk.Speed = 0.5
+Person.Walk.Prefix = "WAYPOINT_"
+Person.Walk.Start = "1"
+Person.Walk.Loop = "2,3,4,5,6,7,2,10,8,9,10"
+# Paradas: waypoints donde espera StopSeconds (para que follow_person se complete) y sigue
+Person.Walk.Stops = "4,8"
+Person.Walk.StopSeconds = 10.0
+# Correa (metros, 0 = sin correa): espera mientras el robot este mas lejos
+Person.Walk.Leash = 4.0
