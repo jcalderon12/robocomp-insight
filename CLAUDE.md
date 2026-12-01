@@ -58,9 +58,14 @@ El agente del concepto se genera desde las plantillas Jinja2 de
 - **pydsr**: `Attribute(lista_de_numpy.float32)` se guarda en silencio como vector de bytes y se
   lee `[0,0,0]`; hay que castear con `float()`. Y `Edge(to, from, type, agent_id)` lleva el
   **destino primero**.
-- **`auto_localization()`** escribe la traslación `root->robot` con x/y intercambiados respecto a
-  Webots, pero el cuaternión tal cual. Quien la consuma debe deshacer el swap.
-- **Unidades**: `world_position` en metros; `getObjectPose` del puente en milímetros.
+- **Pose `root->robot`** (`auto_localization()`): misma convención en simulación y en el real, la de
+  Webots: avance `(-sin yaw, cos yaw)`, derecha `(cos yaw, sin yaw)`, yaw positivo = giro a la
+  izquierda, metros. En el real la integra `concept_robot` desde las velocidades de la base (mm/s,
+  se pasan a m/s). Hasta el 01/12 la simulada iba con x/y intercambiados: las grabaciones
+  anteriores salen como `swapped_xy` en `recorded_axes`.
+- **Unidades**: el DSR y `world_position` en metros; `getObjectPose` del puente, la base
+  (`SVD48VBase`) y `setSpeedBase` en milímetros; `lidar3DFilter` en milímetros (`concept_robot` lo
+  pasa a metros al leer).
 - **`problem_position` no es una medida**: es la última posición registrada del robot antes de
   que apareciera el nodo `unexplained`, así que arrastra el retardo de detección de la botella.
 - Las grabaciones salen de **0 bytes si se mata el flujo a media misión**: hay que pararla desde

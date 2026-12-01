@@ -487,8 +487,8 @@ std::pair<float, float> SpecificWorker::detour_subgoal(float gx, float gy, const
 
 bool SpecificWorker::robot_world_pose(float &x, float &y, float &yaw)
 {
-	// Pose del robot en root (DSR). Ejes como en concept_person: avance (cos yaw, -sin yaw), derecha
-	// (sin yaw, cos yaw); auto_localization() intercambia x/y de la traslacion y deja el cuaternion.
+	// Pose del robot en root (DSR), convencion del proyecto (la de Webots): avance (-sin yaw, cos yaw),
+	// derecha (cos yaw, sin yaw); yaw positivo = giro a la izquierda. Metros.
 	auto robot_opt = G->get_node("robot");
 	auto root_opt = G->get_node("root");
 	if (!robot_opt.has_value() || !root_opt.has_value())
@@ -522,10 +522,11 @@ std::pair<float, float> SpecificWorker::wall_detour_subgoal(float gx, float gy)
 	float rx = 0.f, ry = 0.f, ryaw = 0.f;
 	const bool have_pose = robot_world_pose(rx, ry, ryaw);
 	const float pc = std::cos(ryaw), ps = std::sin(ryaw);
-	auto to_world = [&](float bx, float by) { return std::pair<float, float>{rx + by * pc + bx * ps, ry - by * ps + bx * pc}; };
+	// Cuerpo (x derecha, y avance) <-> root: derecha (cos, sin), avance (-sin, cos)
+	auto to_world = [&](float bx, float by) { return std::pair<float, float>{rx + bx * pc - by * ps, ry + bx * ps + by * pc}; };
 	auto to_body = [&](float wx, float wy) {
 		const float dx = wx - rx, dy = wy - ry;
-		return std::pair<float, float>{dx * ps + dy * pc, dx * pc - dy * ps};
+		return std::pair<float, float>{dx * pc + dy * ps, -dx * ps + dy * pc};
 	};
 
 	auto release = [&](const std::string &reason) {
@@ -1657,8 +1658,9 @@ std::vector<float> SpecificWorker::auto_localization()
 	std::vector<float> robot_pose = {0,0,0,0,0,0,1}; // {x, y, z, qx, qy, qz, qw}
 	if (simulated){
 		auto webots_pose = this->webots2robocomp_proxy->getObjectPose(robot_DEF);
-		robot_pose[0] = webots_pose.position.y / 1000.f;
-		robot_pose[1] = webots_pose.position.x / 1000.f;
+		// Pose de Webots tal cual (metros): misma convencion que el real (avance en la segunda coordenada)
+		robot_pose[0] = webots_pose.position.x / 1000.f;
+		robot_pose[1] = webots_pose.position.y / 1000.f;
 		robot_pose[2] = webots_pose.position.z / 1000.f;
 		Eigen::Quaternionf quat(webots_pose.orientation.w, webots_pose.orientation.x, webots_pose.orientation.y, webots_pose.orientation.z);
 		quat.normalize();
@@ -2453,9 +2455,12 @@ void SpecificWorker::FullPoseEstimationPub_newFullPose(RoboCompFullPoseEstimatio
     float last_y     = last_odometry[1];
     float last_theta = last_odometry[2];
 
+	// La base publica mm/s: el DSR va en metros. Convencion del proyecto (la de Webots): avance
+	// (-sin th, cos th), derecha (cos th, sin th), th creciente al girar a la izquierda (vrz > 0, como la orden).
+	const float vx_m = avg_vx * MM_TO_M, vy_m = avg_vy * MM_TO_M;
 	float theta = last_theta + avg_vrz * dt;
-	float x     = last_x + (avg_vy * std::sin(last_theta) + avg_vx * std::cos(last_theta)) * dt;
-	float y     = last_y + (avg_vy * std::cos(last_theta) - avg_vx * std::sin(last_theta)) * dt;
+	float x     = last_x + (vx_m * std::cos(last_theta) - vy_m * std::sin(last_theta)) * dt;
+	float y     = last_y + (vx_m * std::sin(last_theta) + vy_m * std::cos(last_theta)) * dt;
 
     last_odometry = {x, y, theta};
 

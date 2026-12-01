@@ -379,17 +379,16 @@ std::vector<float> SpecificWorker::apply_person_memory(const std::vector<float>&
 	const float c = std::cos(yaw), s = std::sin(yaw);
 	auto now = std::chrono::steady_clock::now();
 
-	// Ejes del robot en el marco root, medidos en la grabacion de follow_person del 03/11/2026:
-	// el robot avanza en (cos yaw, -sin yaw) y su derecha es (sin yaw, cos yaw). auto_localization()
-	// intercambia x/y de la traslacion pero deja el cuaternion de Webots, de ahi el signo cambiado.
+	// Ejes del robot en root, convencion del proyecto (la de Webots, igual en simulacion y en el real):
+	// avance (-sin yaw, cos yaw), derecha (cos yaw, sin yaw); yaw positivo = giro a la izquierda.
 	if (std::hypot(detected[0], detected[1]) >= PERSON_NULL_DISTANCE)
 	{
 		set_person_perceived(true);
 		if (have_pose)
 		{
 			// detected = {derecha, avance, altura} en el marco del robot.
-			person_memory_x = robot_x + detected[1] * c + detected[0] * s;
-			person_memory_y = robot_y - detected[1] * s + detected[0] * c;
+			person_memory_x = robot_x + detected[0] * c - detected[1] * s;
+			person_memory_y = robot_y + detected[0] * s + detected[1] * c;
 			person_memory_z = detected[2];
 			person_memory_stamp = now;
 			// Velocidad en root: desplazamiento en la ventana de PERSON_VELOCITY_WINDOW (la deteccion tiene ruido)
@@ -438,7 +437,7 @@ std::vector<float> SpecificWorker::apply_person_memory(const std::vector<float>&
 	const float ahead = std::min(age, PERSON_PREDICT_SECONDS);
 	const float dx = person_memory_x + person_velocity_x * ahead - robot_x;
 	const float dy = person_memory_y + person_velocity_y * ahead - robot_y;
-	return {dx * s + dy * c, dx * c - dy * s, person_memory_z};
+	return {dx * c + dy * s, -dx * s + dy * c, person_memory_z};
 }
 
 void SpecificWorker::record_robot_pose()
@@ -482,13 +481,13 @@ std::vector<float> SpecificWorker::compensate_detection_delay(const std::vector<
 		break;
 	}
 	const auto &cur = robot_pose_history.back();
-	// Mismos ejes que apply_person_memory(): avance (cos yaw, -sin yaw), derecha (sin yaw, cos yaw)
+	// Mismos ejes que apply_person_memory(): avance (-sin yaw, cos yaw), derecha (cos yaw, sin yaw)
 	const float c0 = std::cos(then.yaw), s0 = std::sin(then.yaw);
-	const float wx = then.x + detected[1] * c0 + detected[0] * s0;
-	const float wy = then.y - detected[1] * s0 + detected[0] * c0;
+	const float wx = then.x + detected[0] * c0 - detected[1] * s0;
+	const float wy = then.y + detected[0] * s0 + detected[1] * c0;
 	const float c1 = std::cos(cur.yaw), s1 = std::sin(cur.yaw);
 	const float dx = wx - cur.x, dy = wy - cur.y;
-	std::vector<float> out = {dx * s1 + dy * c1, dx * c1 - dy * s1, detected[2]};
+	std::vector<float> out = {dx * c1 + dy * s1, -dx * s1 + dy * c1, detected[2]};
 
 	// Traza: como mucho una por segundo, solo si el robot se ha movido de forma apreciable
 	const float turned = std::remainder(cur.yaw - then.yaw, 2.f * static_cast<float>(M_PI)) * 180.f / static_cast<float>(M_PI);
@@ -691,6 +690,12 @@ bool SpecificWorker::update_relative_position_to_person(const std::vector<float>
 
 bool SpecificWorker::confirm_person_jump(const std::vector<float>& relative_position)
 {
+	// Sin referencia (ultima publicada a ceros: arranque o memoria caducada) no hay salto que confirmar
+	if (std::hypot(last_relative_pose[0], last_relative_pose[1]) < PERSON_NULL_DISTANCE)
+	{
+		consecutive_large_jump_confirmations = 0;
+		return true;
+	}
 	float dx = relative_position[0] - last_relative_pose[0];
 	float dy = relative_position[1] - last_relative_pose[1];
 	float dz = relative_position[2] - last_relative_pose[2];

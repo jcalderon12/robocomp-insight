@@ -244,8 +244,8 @@ class SpecificWorker(GenericWorker):
         return self.relative_from_world(wp, robot_pose)
 
     def robot_world_pose(self):
-        """Pose del robot (posicion en metros, cuaternion [x, y, z, w]) en el marco del mundo del agente,
-        desde la RT root->robot del DSR. Deshace el intercambio x/y de auto_localization(), como
+        """Pose del robot (posicion en metros, cuaternion [x, y, z, w]) desde la RT root->robot del DSR,
+        con la convencion del proyecto (la de Webots, igual en simulacion y en el real). La usan las RT y
         get_root_to_camera_transform, asi que las detecciones y las RT comparten marco. None sin RT."""
         robot_node = self.g.get_node("robot")
         root_node = self.g.get_node("root")
@@ -260,7 +260,7 @@ class SpecificWorker(GenericWorker):
             t = None
         # La RT lleva un buffer de 5 muestras: get_translation da la actual; a pelo solo como respaldo
         t = np.asarray(t if t is not None else rt_edge.attrs["rt_translation"].value, dtype=float).flatten()
-        position = [float(t[1]), float(t[0]), float(t[2])]
+        position = [float(t[0]), float(t[1]), float(t[2])]
         quaternion = [float(v) for v in rt_edge.attrs["rt_quaternion"].value][:4]
         return position, quaternion
 
