@@ -315,28 +315,26 @@ std::vector<float> SpecificWorker::get_person_relative_position()
 		}
 
 		if (!person_positions.empty()){
-			// Tolerance in mm: if two people are within this distance, prefer the one more centered
-			const float distance_tolerance_mm = 150.0f; 
+			// Tolerancia (m) en la distancia al robot: si dos personas estan a distancias parecidas, gana la mas centrada
+			const float distance_tolerance_m = 0.15f;
 			auto best_person = person_positions[0];
-			auto best_distance_sq = best_person[0]*best_person[0] + best_person[1]*best_person[1] + best_person[2]*best_person[2];
-
-			auto best_center_offset = std::abs(best_person[0]);
+			float best_distance = std::hypot(best_person[0], best_person[1], best_person[2]);
+			float best_center_offset = std::abs(best_person[0]);
 
 			for (const auto& pos : person_positions){
-				float distance_sq = pos[0]*pos[0] + pos[1]*pos[1] + pos[2]*pos[2];
-				// If clearly closer (beyond tolerance), this is the new best
-				if (distance_sq + distance_tolerance_mm * distance_tolerance_mm < best_distance_sq){
+				const float distance = std::hypot(pos[0], pos[1], pos[2]);
+				// Claramente mas cerca (mas alla de la tolerancia): nueva mejor
+				if (distance + distance_tolerance_m < best_distance){
 					best_person = pos;
-					best_distance_sq = distance_sq;
+					best_distance = distance;
 					best_center_offset = std::abs(pos[0]);
 				}
-				// If within tolerance (similar distance), prefer the more centered one
-				else if (std::abs(distance_sq - best_distance_sq) <= distance_tolerance_mm * distance_tolerance_mm){
-					auto center_offset = std::abs(pos[0]);
-					// Prefer less offset from center; if tied, prefer less vertical offset
-					if (center_offset < best_center_offset ||
-					    (center_offset == best_center_offset && std::abs(pos[1]) < std::abs(best_person[1]))){
+				// Distancia parecida: la mas centrada (menor desvio lateral)
+				else if (std::abs(distance - best_distance) <= distance_tolerance_m){
+					const float center_offset = std::abs(pos[0]);
+					if (center_offset < best_center_offset){
 						best_person = pos;
+						best_distance = distance;
 						best_center_offset = center_offset;
 					}
 				}
