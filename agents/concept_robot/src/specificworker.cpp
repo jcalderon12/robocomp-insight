@@ -105,16 +105,9 @@ void SpecificWorker::initialize()
 
 	last_odometry = {0.0f, 0.0f, 0.0f};
 
-	if (simulated)
-		{
-			desired_distance = configLoader.get<double>("Desired_distance") / 1000;
-			std::cout << "Desired distance (simulated): " << desired_distance << std::endl;
-		}
-	else
-		{
-			desired_distance = configLoader.get<double>("Desired_distance");
-			std::cout << "Desired distance (real): " << desired_distance << std::endl;
-		}
+	// Desired_distance en mm en el config; el DSR va en metros
+	desired_distance = configLoader.get<double>("Desired_distance") / 1000;
+	std::cout << "Desired distance: " << desired_distance << " m" << std::endl;
 
 	// Segundos que hay que aguantar a la distancia deseada para dar follow_person por terminada.
 	follow_hold_seconds = configLoader.get<double>("Follow_hold_seconds");
@@ -1656,23 +1649,25 @@ void SpecificWorker::trace_person_ground_truth(const DSR::Node &robot_node)
 std::vector<float> SpecificWorker::auto_localization()
 {
 	std::vector<float> robot_pose = {0,0,0,0,0,0,1}; // {x, y, z, qx, qy, qz, qw}
-	if (simulated){
-		auto webots_pose = this->webots2robocomp_proxy->getObjectPose(robot_DEF);
-		// Pose de Webots tal cual (metros): misma convencion que el real (avance en la segunda coordenada)
-		robot_pose[0] = webots_pose.position.x / 1000.f;
-		robot_pose[1] = webots_pose.position.y / 1000.f;
-		robot_pose[2] = webots_pose.position.z / 1000.f;
-		Eigen::Quaternionf quat(webots_pose.orientation.w, webots_pose.orientation.x, webots_pose.orientation.y, webots_pose.orientation.z);
-		quat.normalize();
-		robot_pose[3] = quat.x();
-		robot_pose[4] = quat.y();
-		robot_pose[5] = quat.z();
-		robot_pose[6] = quat.w();
-	}
-	else{
+	// if (simulated){
+	// 	auto webots_pose = this->webots2robocomp_proxy->getObjectPose(robot_DEF);
+	// 	// Pose de Webots tal cual (metros): misma convencion que el real (avance en la segunda coordenada)
+	// 	robot_pose[0] = webots_pose.position.x / 1000.f;
+	// 	robot_pose[1] = webots_pose.position.y / 1000.f;
+	// 	robot_pose[2] = webots_pose.position.z / 1000.f;
+	// 	Eigen::Quaternionf quat(webots_pose.orientation.w, webots_pose.orientation.x, webots_pose.orientation.y, webots_pose.orientation.z);
+	// 	quat.normalize();
+	// 	robot_pose[3] = quat.x();
+	// 	robot_pose[4] = quat.y();
+	// 	robot_pose[5] = quat.z();
+	// 	robot_pose[6] = quat.w();
+	// }
+	// else{
 		if (last_odometry.empty())
+			{std::cerr << "Odometry not received yet. Returning default robot pose." << std::endl;
 			return robot_pose;
-			
+			}
+		
 		robot_pose[0] = last_odometry[0];
 		robot_pose[1] = last_odometry[1];
 		robot_pose[2] = 0.0f;
@@ -1682,7 +1677,7 @@ std::vector<float> SpecificWorker::auto_localization()
 		robot_pose[4] = quat.y();
 		robot_pose[5] = quat.z();
 		robot_pose[6] = quat.w();
-	}
+	// }
 
 	if (!has_significant_change(robot_pose, last_robot_pose))
 	{
@@ -2402,8 +2397,8 @@ void SpecificWorker::photo_spin()
 
 void SpecificWorker::FullPoseEstimationPub_newFullPose(RoboCompFullPoseEstimation::FullPoseEuler pose)
 {
-    if (simulated)
-        return;
+    // if (simulated)
+    //     return;
 
     if (!std::isfinite(pose.vy) || !std::isfinite(pose.vx) || !std::isfinite(pose.vrz))
     {
@@ -2447,20 +2442,22 @@ void SpecificWorker::FullPoseEstimationPub_newFullPose(RoboCompFullPoseEstimatio
     avg_vy  /= ODOMETRY_WINDOW_SIZE;
     avg_vrz /= ODOMETRY_WINDOW_SIZE;
 
-	if (std::abs(avg_vy) < LINEAR_VELOCITY_DEADBAND) avg_vy = 0.f;
-	if (std::abs(avg_vx) < LINEAR_VELOCITY_DEADBAND) avg_vx = 0.f;
 	if (std::abs(avg_vrz) < ANGULAR_VELOCITY_DEADBAND) avg_vrz = 0.f;
 
     float last_x     = last_odometry[0];
     float last_y     = last_odometry[1];
     float last_theta = last_odometry[2];
 
-	// La base publica mm/s: el DSR va en metros. Convencion del proyecto (la de Webots): avance
-	// (-sin th, cos th), derecha (cos th, sin th), th creciente al girar a la izquierda (vrz > 0, como la orden).
-	const float vx_m = avg_vx * MM_TO_M, vy_m = avg_vy * MM_TO_M;
+	// Base real y puente publican en m/s con vy = -avance: se invierte.
+	float side_m = avg_vx;
+	float adv_m  = -avg_vy;
+	if (std::abs(side_m) < LINEAR_VELOCITY_DEADBAND) side_m = 0.f;
+	if (std::abs(adv_m)  < LINEAR_VELOCITY_DEADBAND) adv_m  = 0.f;
+	// Convencion del proyecto (la de Webots): avance (-sin th, cos th), derecha (cos th, sin th),
+	// th creciente al girar a la izquierda (vrz > 0, como la orden).
 	float theta = last_theta + avg_vrz * dt;
-	float x     = last_x + (vx_m * std::cos(last_theta) - vy_m * std::sin(last_theta)) * dt;
-	float y     = last_y + (vx_m * std::sin(last_theta) + vy_m * std::cos(last_theta)) * dt;
+	float x     = last_x + (side_m * std::cos(last_theta) - adv_m * std::sin(last_theta)) * dt;
+	float y     = last_y + (side_m * std::sin(last_theta) + adv_m * std::cos(last_theta)) * dt;
 
     last_odometry = {x, y, theta};
 
@@ -2469,6 +2466,7 @@ void SpecificWorker::FullPoseEstimationPub_newFullPose(RoboCompFullPoseEstimatio
         std::cout << "[FullPoseEstimationPub_newFullPose]\n"
                   << "  Raw vel    -> vy: " << pose.vy  << " | vx: " << pose.vx  << " | vrz: " << pose.vrz << "\n"
                   << "  Avg vel    -> vy: " << avg_vy   << " | vx: " << avg_vx   << " | vrz: " << avg_vrz  << "\n"
+                  << "  Base (m/s) -> adv: " << adv_m   << " | side: " << side_m << "\n"
                   << "  dt         -> " << dt << " s\n"
                   << "  Last odom  -> x: " << last_x    << " | y: " << last_y    << " | theta: " << last_theta << "\n"
                   << "  New odom   -> x: " << x         << " | y: " << y         << " | theta: " << theta << std::endl;

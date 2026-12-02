@@ -60,12 +60,12 @@ El agente del concepto se genera desde las plantillas Jinja2 de
   **destino primero**.
 - **Pose `root->robot`** (`auto_localization()`): misma convención en simulación y en el real, la de
   Webots: avance `(-sin yaw, cos yaw)`, derecha `(cos yaw, sin yaw)`, yaw positivo = giro a la
-  izquierda, metros. En el real la integra `concept_robot` desde las velocidades de la base (mm/s,
-  se pasan a m/s). Hasta el 01/12 la simulada iba con x/y intercambiados: las grabaciones
+  izquierda, metros. En el real la integra `concept_robot` desde la odometría de la base
+  (`FullPoseEstimationPub`: m/s, y `vy = -avance`, igual en la base real y en el puente). Hasta el 01/12 la simulada iba con x/y intercambiados: las grabaciones
   anteriores salen como `swapped_xy` en `recorded_axes`.
-- **Unidades**: el DSR y `world_position` en metros; `getObjectPose` del puente, la base
-  (`SVD48VBase`) y `setSpeedBase` en milímetros; `lidar3DFilter` en milímetros (`concept_robot` lo
-  pasa a metros al leer).
+- **Unidades**: el DSR, `world_position` y la odometría de la base (`SVD48VBase` y puente) en metros;
+  `getObjectPose` del puente y `setSpeedBase` (real y puente) en milímetros; `lidar3DFilter` en
+  milímetros (`concept_robot` lo pasa a metros al leer).
 - **`problem_position` no es una medida**: es la última posición registrada del robot antes de
   que apareciera el nodo `unexplained`, así que arrastra el retardo de detección de la botella.
 - Las grabaciones salen de **0 bytes si se mata el flujo a media misión**: hay que pararla desde
