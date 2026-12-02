@@ -44,6 +44,8 @@ Ice.MessageSizeMax = "20004800"
 
 Simulated = true
 print_extra_info = false
+# Escala de la nube de puntos de la segmentacion a metros: camara de Webots en m
+Camera.Depth_scale = 1.0
 # Paseo de la persona en Webots (walk_person(), solo simulado): arranca con la primera follow_me aceptada; waypoints
 # Pose del mundo con DEF Prefix+numero (moverlos en Webots se aplica en marcha). Start se hace una vez;
 # despues Loop en bucle. Speed en m/s.

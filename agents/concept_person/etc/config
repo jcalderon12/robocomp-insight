@@ -44,3 +44,5 @@ Ice.MessageSizeMax = "20004800"
 
 Simulated = false
 print_extra_info = false
+# Escala de la nube de puntos de la segmentacion a metros: ZED real en mm
+Camera.Depth_scale = 0.001

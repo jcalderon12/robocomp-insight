@@ -162,6 +162,8 @@ public slots:
 	 * Zeros if none is valid.
 	 */
 	std::vector<float> median_point(const RoboCompImageSegmentation::PointCloud& cloud);
+	// Hora de captura (ns, us o ms epoch) a ms epoch
+	long long alivetime_to_ms(long long t);
 
 	/**
 	 * \brief Person memory: each detection is stored in the root frame and, with no detection,
@@ -249,6 +251,7 @@ private:
 	std::deque<StampedPose> robot_pose_history;
 	static constexpr long long POSE_HISTORY_MS = 3000;       // historial guardado
 	static constexpr long long MAX_DETECTION_AGE_MS = 1500;  // mas antigua (o reloj raro): sin compensar
+	float depth_scale = 1.f;                                   // points3D -> metros (Camera.Depth_scale)
 	long long detection_capture_ms = 0;                       // hora de captura (ms epoch) de la ultima deteccion
 	std::chrono::steady_clock::time_point delay_trace_last;
 	bool delay_age_warned = false;

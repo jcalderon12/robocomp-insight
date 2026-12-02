@@ -128,6 +128,11 @@ void SpecificWorker::initialize()
 		std::cout << " (" << walk_stop_seconds << " s); correa " << walk_leash << " m" << std::endl;
 	}
 
+	// Unidad de points3D -> metros: la ZED real da mm (0.001), la camara de Webots m (1.0)
+	try { depth_scale = static_cast<float>(configLoader.get<double>("Camera.Depth_scale")); }
+	catch (...) { std::cout << "Camera.Depth_scale no definido; se toma 1.0 (puntos en metros)." << std::endl; }
+	std::cout << "Escala de la nube de puntos: " << depth_scale << std::endl;
+
 	last_relative_pose = get_person_relative_position();
 }
 
@@ -301,7 +306,7 @@ std::vector<float> SpecificWorker::get_person_relative_position()
 		// getAll en vez de getSegmentedObjects: trae la hora de captura de la imagen (image.alivetime).
 		auto data = this->imagesegmentation_proxy->getAll(true, false);
 		const auto &segmented_objects = data.objects;
-		detection_capture_ms = data.image.alivetime;
+		detection_capture_ms = alivetime_to_ms(data.image.alivetime);
 
 		std::vector<std::vector<float>> person_positions;
 
@@ -367,7 +372,15 @@ std::vector<float> SpecificWorker::median_point(const RoboCompImageSegmentation:
 		}
 	if (xs.empty())
 		return {0.f, 0.f, 0.f};   // ausencia de dato
-	return {median(xs), median(ys), median(zs)};
+	return {median(xs) * depth_scale, median(ys) * depth_scale, median(zs) * depth_scale};
+}
+
+long long SpecificWorker::alivetime_to_ms(long long t)
+{
+	// Hora de captura a ms epoch: la ZED real la da en ns, Webots en ms. Por magnitud (ms epoch ~1.8e12)
+	while (t > 100000000000000LL)
+		t /= 1000;
+	return t;
 }
 
 std::vector<float> SpecificWorker::apply_person_memory(const std::vector<float>& detected, bool held)
