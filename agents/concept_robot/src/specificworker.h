@@ -257,6 +257,7 @@ private:
 	std::vector<float> last_acceleration_measurement;
 	std::vector<float> last_angular_velocity_measurement;
 	bool imu_nan_warned = false;  // el aviso de lectura no finita se da una sola vez
+	float imu_accelerometer_sign = static_cast<float>(configLoader.get<double>("IMU_accelerometer_sign")); // -1 phidget real, 1 Webots
 
 	std::vector<float> last_velocities_readed;
 	std::vector<float> last_robot_pose;

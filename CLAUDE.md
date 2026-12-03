@@ -61,7 +61,11 @@ El agente del concepto se genera desde las plantillas Jinja2 de
 - **Pose `root->robot`** (`auto_localization()`): misma convención en simulación y en el real, la de
   Webots: avance `(-sin yaw, cos yaw)`, derecha `(cos yaw, sin yaw)`, yaw positivo = giro a la
   izquierda, metros. En el real la integra `concept_robot` desde la odometría de la base
-  (`FullPoseEstimationPub`: m/s, y `vy = -avance`, igual en la base real y en el puente). Hasta el 01/12 la simulada iba con x/y intercambiados: las grabaciones
+  (`FullPoseEstimationPub`, m/s): usa `adv`/`side`, que son +avance/+derecha en el puente y en la base real.
+  `vy` no: el puente publica `vy = -avance` y la base diferencial `vy = +avance`.
+- **Acelerómetro**: la phidget del real da `-f` (−9.81 en z en reposo); Webots y PyBullet dan la fuerza
+  específica `f` (+9.81). `concept_robot` lo corrige con `IMU_accelerometer_sign` (−1 en `etc/config`). El
+  giroscopio coincide. Las grabaciones del real anteriores al 03/12 llevan avance y acelerómetro invertidos. Hasta el 01/12 la simulada iba con x/y intercambiados: las grabaciones
   anteriores salen como `swapped_xy` en `recorded_axes`.
 - **Unidades**: el DSR, `world_position` y la odometría de la base (`SVD48VBase` y puente) en metros;
   `getObjectPose` del puente y `setSpeedBase` (real y puente) en milímetros; `lidar3DFilter` en

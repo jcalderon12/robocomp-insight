@@ -1783,7 +1783,9 @@ void SpecificWorker::update_or_create_imu_node()
 		auto acceleration_raw = this->imu_proxy->getAcceleration();
 		auto angularVel_raw = this->imu_proxy->getAngularVel();
 
-		acceleration = {acceleration_raw.XAcc, acceleration_raw.YAcc, acceleration_raw.ZAcc};
+		// La phidget del real da -f (fuerza especifica); Webots y PyBullet, f (+9.81 en z en reposo)
+		acceleration = {imu_accelerometer_sign * acceleration_raw.XAcc, imu_accelerometer_sign * acceleration_raw.YAcc,
+		                imu_accelerometer_sign * acceleration_raw.ZAcc};
 		angularVel = {angularVel_raw.XGyr, angularVel_raw.YGyr, angularVel_raw.ZGyr};
 
 	}catch(const Ice::Exception& ex)
@@ -2423,8 +2425,9 @@ void SpecificWorker::FullPoseEstimationPub_newFullPose(RoboCompFullPoseEstimatio
         return;
     }
 
-    // Ventana deslizante de velocidades
-    velocity_window.push_back({pose.vx, pose.vy, pose.vrz});
+    // Ventana deslizante de velocidades: side/adv (m/s, adv = +avance en puente y base real; vy no:
+    // el puente publica vy = -avance y la base diferencial vy = +avance)
+    velocity_window.push_back({pose.side, pose.adv, pose.vrz});
     if (velocity_window.size() > ODOMETRY_WINDOW_SIZE)
         velocity_window.pop_front();
 
@@ -2448,9 +2451,9 @@ void SpecificWorker::FullPoseEstimationPub_newFullPose(RoboCompFullPoseEstimatio
     float last_y     = last_odometry[1];
     float last_theta = last_odometry[2];
 
-	// Base real y puente publican en m/s con vy = -avance: se invierte.
+	// avg_vx = lateral (side), avg_vy = avance (adv), ya en m/s
 	float side_m = avg_vx;
-	float adv_m  = -avg_vy;
+	float adv_m  = avg_vy;
 	if (std::abs(side_m) < LINEAR_VELOCITY_DEADBAND) side_m = 0.f;
 	if (std::abs(adv_m)  < LINEAR_VELOCITY_DEADBAND) adv_m  = 0.f;
 	// Convencion del proyecto (la de Webots): avance (-sin th, cos th), derecha (cos th, sin th),
@@ -2464,8 +2467,8 @@ void SpecificWorker::FullPoseEstimationPub_newFullPose(RoboCompFullPoseEstimatio
     if (print_extra_info)
     {
         std::cout << "[FullPoseEstimationPub_newFullPose]\n"
-                  << "  Raw vel    -> vy: " << pose.vy  << " | vx: " << pose.vx  << " | vrz: " << pose.vrz << "\n"
-                  << "  Avg vel    -> vy: " << avg_vy   << " | vx: " << avg_vx   << " | vrz: " << avg_vrz  << "\n"
+                  << "  Raw vel    -> adv: " << pose.adv << " | side: " << pose.side << " | vy: " << pose.vy << " | vx: " << pose.vx << " | vrz: " << pose.vrz << "\n"
+                  << "  Avg vel    -> adv: " << avg_vy  << " | side: " << avg_vx  << " | vrz: " << avg_vrz  << "\n"
                   << "  Base (m/s) -> adv: " << adv_m   << " | side: " << side_m << "\n"
                   << "  dt         -> " << dt << " s\n"
                   << "  Last odom  -> x: " << last_x    << " | y: " << last_y    << " | theta: " << last_theta << "\n"
