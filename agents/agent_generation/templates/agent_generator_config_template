@@ -4,7 +4,8 @@ Proxies.TopicManager = "IceStorm/TopicManager:default -p 9999"
 # Proxies for required interfaces
 Proxies.ImageSegmentation = "imagesegmentation:tcp -h localhost -p 14111"
 Proxies.Webots2Robocomp = "webots2robocomp:tcp -h localhost -p 10006"
-Proxies.CameraRGBDSimple = "camerargbdsimple:tcp -h localhost -p 10096"
+# zed_component (12001): en el real la ZED; en simulacion, la camara del puente pasada por el mismo componente
+Proxies.CameraRGBDSimple = "camerargbdsimple:tcp -h localhost -p 12001"
 
 
 # --- Common Agent Data ---
@@ -37,6 +38,10 @@ Simulated = {{ "true" if simulated else "false" }}
 # si no llega concept_size; Label_margin_factor escala el margen con el que la validacion espera a
 # tener el concepto en cuadro.
 Camera_name = "camera"
+# Profundidad de la camara a metros: la ZED real da mm (y no rellena depthFactor); Webots, metros
+Camera_depth_scale = {{ "1.0" if simulated else "0.001" }}
+# Orden de color de la camara: la ZED real entrega BGR (convierte con RGBA2RGB lo que el SDK da en BGRA); el puente, RGB
+Camera_bgr = {{ "false" if simulated else "true" }}
 # DEF del objeto real en Webots, solo para medir el error de simulated_position: se graba junto al
 # veredicto de la verificacion y en el CSV de cada disparo, y no entra en el control. Vacio = sin
 # referencia. Tiene que existir en el mundo; si no resuelve, el agente avisa una vez y sigue. Las

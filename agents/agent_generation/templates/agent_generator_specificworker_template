@@ -120,6 +120,8 @@ class SpecificWorker(GenericWorker):
 
         # photos mission, concept_robot stops, this agent captures and labels
         self.camera_name = configData["Camera_name"]
+        self.camera_depth_scale = float(configData["Camera_depth_scale"])
+        self.camera_bgr = str(configData["Camera_bgr"]).strip('"').lower() in ("true", "1", "yes")
         self.expected_size_m = configData["Expected_size_m"]
         self.label_margin_factor = configData["Label_margin_factor"]
         self.stage = Stage.IDLE
@@ -877,11 +879,13 @@ class SpecificWorker(GenericWorker):
                 return None, None, None
 
             rgb = np.frombuffer(bytes(image.image), dtype=np.uint8).reshape(image.height, image.width, 3)
+            if self.camera_bgr:
+                rgb = np.ascontiguousarray(rgb[:, :, ::-1])   # BGR de la ZED real -> RGB
 
             depth_m = None
             if depth.depth and depth.width > 0 and depth.height > 0:
                 depth_m = np.frombuffer(bytes(depth.depth), dtype=np.float32).reshape(depth.height, depth.width)
-                depth_m = depth_m * depth.depthFactor
+                depth_m = depth_m * self.camera_depth_scale   # depthFactor no es fiable: la ZED real lo deja a 0
                 if depth_m.shape != rgb.shape[:2]:
                     depth_m = cv2.resize(depth_m, (rgb.shape[1], rgb.shape[0]), interpolation=cv2.INTER_NEAREST)
 
