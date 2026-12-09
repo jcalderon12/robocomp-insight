@@ -718,11 +718,13 @@ class SpecificWorker(GenericWorker):
             console.print(f"Concepto en cuadro en ({u}, {v}) a {projection['depth_m']:.2f} m; verificando.", style="cyan")
             self.verify_waiting_logged = True
 
-        diag = {"verify_pixel": [float(u), float(v)]}
-        candidates = self.mask_candidates_for_point(concept_node, rgb, depth_m, image, u, v)
+        clicks = self.verification_clicks(concept_node, image, u, v)
+        # verify_pixel: todos los clics aplanados [u0, v0, u1, v1, ...]; el primero es el centro simulado
+        diag = {"verify_pixel": [float(c) for click in clicks for c in click]}
+        candidates = self.mask_candidates_for_point(concept_node, rgb, depth_m, image, clicks)
         accepted = [c for c in candidates if c["ok"]]
         best = min(accepted, key=lambda c: c["shift_m"]) if accepted else None
-        self.save_verification_images(rgb, image, (u, v), candidates, best)
+        self.save_verification_images(rgb, image, (u, v), candidates, best, clicks)
         if best is None:
             self.footprint = None
             diag["verify_result"] = "fail"
@@ -746,8 +748,23 @@ class SpecificWorker(GenericWorker):
         self.publish_concept_attrs(diag)
         return True
 
-    def run_sam(self, rgb, u, v):
-        """Mascaras de SAM para un clic en (u, v); lista vacia si falla."""
+    def verification_clicks(self, concept_node, image, u, v):
+        """Clics para SAM: el centro simulado y dos anillos en el suelo a 0.5 y 1 x Verify_max_shift_m.
+        Cubren la zona en la que la validacion aceptaria el concepto; se quitan los que no caen en cuadro."""
+        wp = [float(c) for c in concept_node.attrs["simulated_position"].value[:3]]
+        clicks = [[u, v]]
+        for radius in (0.5 * self.verify_max_shift_m, self.verify_max_shift_m):
+            for angle in np.linspace(0.0, 2.0 * np.pi, 8, endpoint=False):
+                p = self.project_root_point([wp[0] + radius * np.cos(angle), wp[1] + radius * np.sin(angle), wp[2]], image)
+                if p is None or p["behind"] or p["u"] is None:
+                    continue
+                cu, cv_ = int(round(p["u"])), int(round(p["v"]))
+                if 0 <= cu < image.width and 0 <= cv_ < image.height:
+                    clicks.append([cu, cv_])
+        return clicks
+
+    def run_sam(self, rgb, points):
+        """Una mascara de SAM por clic de points ([[u, v], ...]), en una sola pasada; lista vacia si falla."""
         try:
             if self.sam is None:
                 from ultralytics import SAM   # import aqui: tarda y solo hace falta al verificar
@@ -756,7 +773,8 @@ class SpecificWorker(GenericWorker):
             # multimask_output no se puede pasar por la llamada publica: Model.predict valida los
             # kwargs contra el esquema de YOLO y lo rechaza. Se queda en una sola mascara, asi que
             # los criterios de abajo la aceptan o la rechazan en vez de elegir entre varias.
-            results = self.sam(rgb, points=[[u, v]], labels=[1],
+            # Lista (N, 2): ultralytics trata cada punto como un objeto aparte, una mascara por clic
+            results = self.sam(rgb, points=[[int(p[0]), int(p[1])] for p in points], labels=[1] * len(points),
                                device=self.device_name, verbose=False)
         except Exception as e:
             console.print(f"Fallo ejecutando SAM: {e}", style="bold red")
@@ -794,12 +812,18 @@ class SpecificWorker(GenericWorker):
         height = float(np.percentile(points_root[:, 2], 98))
         return {"center_m": center, "diameter_m": diameter, "height_m": height, "points": int(valid.sum())}
 
-    def mask_candidates_for_point(self, concept_node, rgb, depth_m, image, u, v):
-        """Segmenta con SAM en (u, v), mide cada mascara en 3D y marca "ok" las que pasan los
-        criterios de la validacion; lista vacia si SAM falla o falta la pose de la camara."""
-        masks = self.run_sam(rgb, u, v)
+    def mask_candidates_for_point(self, concept_node, rgb, depth_m, image, clicks):
+        """Segmenta con SAM en cada clic, quita mascaras repetidas, mide cada una en 3D y marca "ok"
+        las que pasan los criterios de la validacion; lista vacia si SAM falla o falta la pose."""
+        masks = self.run_sam(rgb, clicks)
         if not masks:
             return []
+        # Varios clics caen en el mismo objeto (sobre todo el suelo): fuera las que solapan > 90 % (IoU)
+        unique = []
+        for mask in masks:
+            if all(np.logical_and(mask, m).sum() <= 0.9 * np.logical_or(mask, m).sum() for m in unique):
+                unique.append(mask)
+        masks = unique
 
         root_to_camera = self.get_root_to_camera_transform()
         if root_to_camera is None or "simulated_position" not in concept_node.attrs:
@@ -839,7 +863,7 @@ class SpecificWorker(GenericWorker):
 
         return candidates
 
-    def save_verification_images(self, rgb, image, simulated_uv, candidates, best):
+    def save_verification_images(self, rgb, image, simulated_uv, candidates, best, clicks=()):
         """Deja en la carpeta de la sesion el apoyo visual de la validacion: el centro simulado
         antes de corregir, y despues el corregido (o las mascaras rechazadas si no pasa)."""
         folder = os.path.join(self.photo_session_dir, "verificacion")
@@ -849,6 +873,9 @@ class SpecificWorker(GenericWorker):
 
         # Antes de corregir: solo el centro de la huella simulada (rojo).
         pre = base.copy()
+        # Clics del anillo (puntos rojos pequenos) junto al centro simulado
+        for cu, cv_ in clicks[1:]:
+            cv2.circle(pre, (int(cu), int(cv_)), 4, (0, 0, 255), -1)
         cv2.drawMarker(pre, (su, sv), (0, 0, 255), cv2.MARKER_CROSS, 30, 2)
         cv2.putText(pre, "centro simulado", (su + 12, sv - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2)
         cv2.imwrite(os.path.join(folder, "pre_correccion.jpg"), pre)
@@ -1255,7 +1282,7 @@ class SpecificWorker(GenericWorker):
         reference = None if concept_node is None else self.labelling_footprint(concept_node)
         if depth_m is None or root_to_camera is None or reference is None:
             return {"sam": "sin_datos"}
-        masks = self.run_sam(rgb, int(center_uv[0]), int(center_uv[1]))
+        masks = self.run_sam(rgb, [[int(center_uv[0]), int(center_uv[1])]])
         if not masks:
             return {"sam": "sin_mascara"}
         mask = masks[0]
