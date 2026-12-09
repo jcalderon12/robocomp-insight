@@ -123,7 +123,11 @@ class SpecificWorker(GenericWorker):
         self.camera_depth_scale = float(configData["Camera_depth_scale"])
         self.camera_bgr = str(configData["Camera_bgr"]).strip('"').lower() in ("true", "1", "yes")
         # Extrinseco de la ZED [x, y, z, rotX, rotY, rotZ] (m, rad): robot = T*Rx*Ry*Rz*cam
-        self.camera_extrinsic = [float(v) for v in configData["Camera_extrinsic"]]
+        # load_from_txt (etc/config sin .toml) devuelve la lista como texto: "[x, y, z, rx, ry, rz]"
+        ext = configData["Camera_extrinsic"]
+        if isinstance(ext, str):
+            ext = ext.strip('"[] ').split(",")
+        self.camera_extrinsic = [float(v) for v in ext]
         self.expected_size_m = configData["Expected_size_m"]
         self.label_margin_factor = configData["Label_margin_factor"]
         self.stage = Stage.IDLE
