@@ -23,7 +23,7 @@
     {
         "name": "3.zed_component",
         "directory": "$ROBOCOMP/components/robocomp-shadow/insect/zed_component",
-        "command": "bin/zed_component etc/config.toml",
+        "command": "bin/zed_component etc/configShadow.toml",
         "restart": false,
         "buildable": false
     },

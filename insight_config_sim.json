@@ -79,7 +79,7 @@
     {
         "name": "4. zed",
         "directory": "$ROBOCOMP/components/robocomp-shadow/insect/zed_component",
-        "command": "bin/zed_component etc/config_sim.toml",
+        "command": "bin/zed_component etc/configShadowWebot.toml",
         "restart": false,
         "buildable": false
     },
