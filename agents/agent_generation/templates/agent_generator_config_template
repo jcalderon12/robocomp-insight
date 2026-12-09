@@ -42,6 +42,8 @@ Camera_name = "camera"
 Camera_depth_scale = {{ "1.0" if simulated else "0.001" }}
 # Orden de color de la camara: la ZED real entrega BGR (convierte con RGBA2RGB lo que el SDK da en BGRA); el puente, RGB
 Camera_bgr = {{ "false" if simulated else "true" }}
+# Extrinseco de la ZED (como zed_component/etc/*.toml): [x, y, z] m, [rotX, rotY, rotZ] rad. Real: cabeceo -14.6 grados; Webots: sin cabeceo
+Camera_extrinsic = {{ "[0.0, -0.075, 0.945, 0.0, 0.0, 0.0]" if simulated else "[0.0, -0.075, 0.945, -0.255, 0.0, 0.0]" }}
 # DEF del objeto real en Webots, solo para medir el error de simulated_position: se graba junto al
 # veredicto de la verificacion y en el CSV de cada disparo, y no entra en el control. Vacio = sin
 # referencia. Tiene que existir en el mundo; si no resuelve, el agente avisa una vez y sigue. Las

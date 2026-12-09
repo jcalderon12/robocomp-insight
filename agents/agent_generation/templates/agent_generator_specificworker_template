@@ -42,9 +42,9 @@ from pydsr import *
 from pydsr import Node, Edge, rt_api, Attribute
 
 CONCEPT_NAME = "{{concept_name}}"
-ZED_MOUNT_OFFSET_M = [0.0, -0.075, 0.945]
-ZED_MOUNT_ROTATION_AXIS = [0.0, 0.0, 1.0]
-ZED_MOUNT_ROTATION_ANGLE_RAD = 1.57  # del Shadow.proto, valido en el marco de Webots
+# Cambio de ejes: marco de camara de la plantilla (x avance, y izquierda) -> marco ZED (x derecha, y avance)
+ZED_AXES_ROTATION_AXIS = [0.0, 0.0, 1.0]
+ZED_AXES_ROTATION_ANGLE_RAD = 1.57  # del Shadow.proto
 STOPPED_SPEED_EPSILON = 1e-3 # <1e-3 m/s is considered stopped 
 # Valores de la mascara de etiqueta (255 = ignorado, el convenio de los datasets de segmentacion)
 LABEL_BACKGROUND, LABEL_BUMP, LABEL_IGNORE = 0, 1, 255
@@ -122,6 +122,8 @@ class SpecificWorker(GenericWorker):
         self.camera_name = configData["Camera_name"]
         self.camera_depth_scale = float(configData["Camera_depth_scale"])
         self.camera_bgr = str(configData["Camera_bgr"]).strip('"').lower() in ("true", "1", "yes")
+        # Extrinseco de la ZED [x, y, z, rotX, rotY, rotZ] (m, rad): robot = T*Rx*Ry*Rz*cam
+        self.camera_extrinsic = [float(v) for v in configData["Camera_extrinsic"]]
         self.expected_size_m = configData["Expected_size_m"]
         self.label_margin_factor = configData["Label_margin_factor"]
         self.stage = Stage.IDLE
@@ -904,10 +906,13 @@ class SpecificWorker(GenericWorker):
         translation, (qx, qy, qz, qw) = robot_pose
 
         root_to_robot = _homogeneous_transform(_rotation_matrix_from_quaternion(qx, qy, qz, qw), translation)
-        robot_to_camera = _homogeneous_transform(
-            _rotation_matrix_from_axis_angle(ZED_MOUNT_ROTATION_AXIS, ZED_MOUNT_ROTATION_ANGLE_RAD),
-            ZED_MOUNT_OFFSET_M,
-        )
+        # Montura: extrinseco de la config (mismo orden que zed_component) por el cambio de ejes
+        ext = self.camera_extrinsic
+        rotation = (_rotation_matrix_from_axis_angle([1.0, 0.0, 0.0], ext[3])
+                    @ _rotation_matrix_from_axis_angle([0.0, 1.0, 0.0], ext[4])
+                    @ _rotation_matrix_from_axis_angle([0.0, 0.0, 1.0], ext[5])
+                    @ _rotation_matrix_from_axis_angle(ZED_AXES_ROTATION_AXIS, ZED_AXES_ROTATION_ANGLE_RAD))
+        robot_to_camera = _homogeneous_transform(rotation, ext[:3])
         return root_to_robot @ robot_to_camera
 
     def project_simulated_position(self, concept_node, image):
