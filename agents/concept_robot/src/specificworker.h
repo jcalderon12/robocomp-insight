@@ -44,6 +44,9 @@
 #include <unordered_set>
 #include <unordered_map>
 #include <memory>
+#include <mutex>
+#include <deque>
+#include <chrono>
 #include <QLabel>
 #include <QImage>
 #include <QPainter>
@@ -505,6 +508,29 @@ private:
 	static constexpr float ANGULAR_VELOCITY_DEADBAND = 0.01f;  // rad/s
 	std::deque<std::tuple<float, float, float>> velocity_window;
 	long long last_timestamp = 0;
+
+	// Rumbo desde el giroscopio z (Odometry_heading_source = "gyro"): lo integra compute() al leer la IMU
+	// y lo consume el callback de la base (hilo de Ice), por eso va con mutex.
+	bool heading_from_gyro = configLoader.get<std::string>("Odometry_heading_source") == "gyro";
+	double gyro_timestamp_scale = configLoader.get<double>("IMU_gyro_timestamp_scale");
+	static constexpr float GYRO_STALE_S = 0.1f;         // sin muestra nueva en este tiempo: se usan las ruedas
+	static constexpr float BASE_STILL_HOLD_S = 0.5f;    // base parada este tiempo: se reestima el sesgo
+	static constexpr float GYRO_BIAS_TAU_S = 2.0f;      // constante de tiempo de la media del sesgo
+	static constexpr float GYRO_BIAS_MAX_RATE = 0.05f;  // con la base parada, |gz| mayor no es sesgo (empujon)
+	static constexpr float ODOMETRY_LOG_PERIOD_S = 2.0f;
+	std::mutex gyro_mutex;
+	double gyro_yaw = 0.0;                              // integral de (gz - sesgo), rad
+	float gyro_bias = static_cast<float>(configLoader.get<double>("IMU_gyro_bias_initial"));
+	long long gyro_last_stamp = 0;                      // marca de la ultima muestra integrada (unidades de la IMU)
+	std::chrono::steady_clock::time_point gyro_last_sample_time{};
+	std::chrono::steady_clock::time_point base_still_since{};
+	bool base_still = false;
+	double odometry_gyro_yaw_used = 0.0;                // gyro_yaw en el paso anterior de la odometria
+	bool odometry_gyro_started = false;
+	float wheel_theta = 0.f;                            // rumbo solo con ruedas, para comparar en el log
+	std::chrono::steady_clock::time_point odometry_log_last{};
+	bool gyro_fallback_warned = false;
+	void integrate_gyro_yaw(const RoboCompIMU::Gyroscope &gyro);
 
 	std::unique_ptr<DSR::RT_API> rt;
 

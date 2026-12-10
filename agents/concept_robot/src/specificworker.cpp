@@ -1787,6 +1787,7 @@ void SpecificWorker::update_or_create_imu_node()
 		acceleration = {imu_accelerometer_sign * acceleration_raw.XAcc, imu_accelerometer_sign * acceleration_raw.YAcc,
 		                imu_accelerometer_sign * acceleration_raw.ZAcc};
 		angularVel = {angularVel_raw.XGyr, angularVel_raw.YGyr, angularVel_raw.ZGyr};
+		integrate_gyro_yaw(angularVel_raw);
 
 	}catch(const Ice::Exception& ex)
     {
@@ -2397,6 +2398,34 @@ void SpecificWorker::photo_spin()
 // 		}
 // }
 
+void SpecificWorker::integrate_gyro_yaw(const RoboCompIMU::Gyroscope &gyro)
+{
+	// Marca de la muestra: simTimestamp en simulacion (reloj del simulador), timestamp en el real (us del Phidget)
+	const long long stamp = (gyro.simulated && gyro.simTimestamp > 0) ? gyro.simTimestamp : gyro.timestamp;
+	if (!std::isfinite(gyro.ZGyr) || stamp <= 0)
+		return;
+
+	std::lock_guard<std::mutex> lock(gyro_mutex);
+	if (stamp == gyro_last_stamp)
+		return;   // misma muestra que en la lectura anterior
+	const auto now = std::chrono::steady_clock::now();
+	const double dt = (stamp - gyro_last_stamp) * gyro_timestamp_scale;
+	const bool first = gyro_last_stamp == 0;
+	gyro_last_stamp = stamp;
+	gyro_last_sample_time = now;
+	if (first || dt <= 0.0 || dt > 0.5)
+		return;   // primera muestra o hueco: solo se fija la referencia
+
+	// Base parada un rato y giro pequeno: es sesgo, se promedia y no se integra
+	const bool still = base_still && std::chrono::duration<float>(now - base_still_since).count() >= BASE_STILL_HOLD_S;
+	if (still && std::abs(gyro.ZGyr) < GYRO_BIAS_MAX_RATE)
+	{
+		gyro_bias += static_cast<float>((gyro.ZGyr - gyro_bias) * std::min(1.0, dt / GYRO_BIAS_TAU_S));
+		return;
+	}
+	gyro_yaw += (gyro.ZGyr - gyro_bias) * dt;
+}
+
 void SpecificWorker::FullPoseEstimationPub_newFullPose(RoboCompFullPoseEstimation::FullPoseEuler pose)
 {
     // if (simulated)
@@ -2456,13 +2485,62 @@ void SpecificWorker::FullPoseEstimationPub_newFullPose(RoboCompFullPoseEstimatio
 	float adv_m  = avg_vy;
 	if (std::abs(side_m) < LINEAR_VELOCITY_DEADBAND) side_m = 0.f;
 	if (std::abs(adv_m)  < LINEAR_VELOCITY_DEADBAND) adv_m  = 0.f;
+	// Base parada (velocidades crudas, sin ventana): el giroscopio reestima su sesgo y no integra
+	const auto now = std::chrono::steady_clock::now();
+	const bool still_now = std::abs(pose.adv) < LINEAR_VELOCITY_DEADBAND && std::abs(pose.side) < LINEAR_VELOCITY_DEADBAND
+	                       && std::abs(pose.vrz) < ANGULAR_VELOCITY_DEADBAND;
+
+	// Giro del paso: del giroscopio si hay muestra reciente; si no, de las ruedas
+	float wheel_delta = avg_vrz * dt;
+	wheel_theta += wheel_delta;
+	float delta_theta = wheel_delta;
+	bool used_gyro = false;
+	double yaw_now = 0.0;
+	float bias_now = 0.f;
+	{
+		std::lock_guard<std::mutex> lock(gyro_mutex);
+		if (!still_now) base_still = false;
+		else if (!base_still) { base_still = true; base_still_since = now; }
+		yaw_now = gyro_yaw;
+		bias_now = gyro_bias;
+		const float age = std::chrono::duration<float>(now - gyro_last_sample_time).count();
+		if (heading_from_gyro && gyro_last_stamp != 0 && age <= GYRO_STALE_S)
+		{
+			if (odometry_gyro_started)
+			{
+				delta_theta = static_cast<float>(gyro_yaw - odometry_gyro_yaw_used);
+				used_gyro = true;
+			}
+			odometry_gyro_started = true;
+		}
+		else
+			odometry_gyro_started = false;   // al volver el giroscopio, el primer paso solo fija la referencia
+		odometry_gyro_yaw_used = gyro_yaw;
+	}
+	if (heading_from_gyro && !used_gyro && !gyro_fallback_warned && gyro_last_stamp != 0)
+	{
+		std::cerr << "[odometria] giroscopio sin muestras recientes: rumbo de las ruedas en este paso" << std::endl;
+		gyro_fallback_warned = true;
+	}
+	if (used_gyro) gyro_fallback_warned = false;
+
 	// Convencion del proyecto (la de Webots): avance (-sin th, cos th), derecha (cos th, sin th),
-	// th creciente al girar a la izquierda (vrz > 0, como la orden).
-	float theta = last_theta + avg_vrz * dt;
-	float x     = last_x + (side_m * std::cos(last_theta) - adv_m * std::sin(last_theta)) * dt;
-	float y     = last_y + (side_m * std::sin(last_theta) + adv_m * std::cos(last_theta)) * dt;
+	// th creciente al girar a la izquierda (vrz > 0, como la orden). Se avanza con el rumbo medio del paso.
+	float theta = last_theta + delta_theta;
+	const float theta_mid = last_theta + 0.5f * delta_theta;
+	float x     = last_x + (side_m * std::cos(theta_mid) - adv_m * std::sin(theta_mid)) * dt;
+	float y     = last_y + (side_m * std::sin(theta_mid) + adv_m * std::cos(theta_mid)) * dt;
 
     last_odometry = {x, y, theta};
+
+	if (std::chrono::duration<float>(now - odometry_log_last).count() >= ODOMETRY_LOG_PERIOD_S)
+	{
+		odometry_log_last = now;
+		constexpr float RAD2DEG = 180.f / std::numbers::pi_v<float>;
+		std::cout << "[odometria] rumbo " << theta * RAD2DEG << " deg (" << (heading_from_gyro ? "giroscopio" : "ruedas")
+		          << ") | giroscopio " << yaw_now * RAD2DEG << " | ruedas " << wheel_theta * RAD2DEG
+		          << " | sesgo gz " << bias_now << " rad/s | xy " << x << " " << y << std::endl;
+	}
 
     if (print_extra_info)
     {

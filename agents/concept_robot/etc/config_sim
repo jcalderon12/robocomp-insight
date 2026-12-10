@@ -52,6 +52,13 @@ Desired_distance = 1000.0
 # Signo del acelerometro para que en reposo marque +9.81 en z (fuerza especifica): Webots (da f)
 IMU_accelerometer_sign = 1.0
 
+# Rumbo de la odometria: "gyro" (giroscopio z, sin sesgo) o "wheels" (vrz de la base, ~1.5 % de mas en los giros)
+Odometry_heading_source = "wheels"
+# Webots: simTimestamp en ms (reloj de la simulacion); "wheels" hasta comprobar que el puente lo rellena
+IMU_gyro_timestamp_scale = 1e-3
+# Sesgo inicial del giroscopio z (rad/s, medido 10/12); se reestima con el robot parado
+IMU_gyro_bias_initial = 0.005
+
 # Fin de follow_person: segundos seguidos a la distancia deseada
 Follow_hold_seconds = 3.0
 
