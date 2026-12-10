@@ -349,3 +349,6 @@ agents/semantic/generated_hypotheses/
 # Agentes de concepto generados por semantic desde las plantillas (se rehacen en cada flujo)
 agents/concept_bump/
 agents/concept_bump_scaled/
+
+# Datos de cada flujo (semantic -> agentes de concepto)
+data/

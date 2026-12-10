@@ -150,8 +150,12 @@ class SpecificWorker(GenericWorker):
         self.shot_at_this_stop = False
         self.photo_counter = 0
         self.session_trained = False
+        # Lanzado por semantic: carpeta del flujo (data/flows/<fecha_hora>_<caso>/), fuera del agente, que se
+        # regenera con rmtree. A mano: Photo_save_dir de la config, una sesion por arranque.
+        self.flow_dir = os.environ.get("INSIGHT_FLOW_DIR")
+        session = str(int(time.time() * 1000))
         self.photo_session_dir = os.path.abspath(
-            os.path.join(configData["Photo_save_dir"], str(int(time.time() * 1000))))
+            os.path.join(self.flow_dir, "photos") if self.flow_dir else os.path.join(configData["Photo_save_dir"], session))
         os.makedirs(self.photo_session_dir, exist_ok=True)
         self.annotations_path = os.path.join(self.photo_session_dir, "annotations.jsonl")
         # Etiquetado: banda ignorada en el borde de la huella de SAM y nucleo de la simulada.
@@ -171,7 +175,8 @@ class SpecificWorker(GenericWorker):
         self.inference_save_heatmaps = configData["Inference_save_heatmaps"]
         self.training_thread = None
         # Un modelo por sesion, con el mismo nombre que su carpeta de fotos: entre flujos no se mezclan.
-        self.model_dir = os.path.join("model", os.path.basename(self.photo_session_dir))
+        self.model_dir = (os.path.join(self.flow_dir, "model") if self.flow_dir
+                          else os.path.join("model", os.path.basename(self.photo_session_dir)))
         self.backbone = None
         self.classifier = None
         self.cycle_count = 0

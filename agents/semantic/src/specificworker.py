@@ -43,6 +43,8 @@ import subprocess
 # Ruta a 'agents' para alcanzar el paquete compartido agent_generation (plantillas y generacion de
 # agentes): el agente del concepto confirmado se genera y se lanza desde aqui.
 AGENTS_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# Datos de cada flujo fuera del agente generado (generate_agent hace rmtree): data/flows/<fecha_hora>_<caso>/
+FLOWS_ROOT = os.path.join(os.path.dirname(AGENTS_ROOT), "data", "flows")
 if AGENTS_ROOT not in sys.path:
     sys.path.insert(0, AGENTS_ROOT)
 from agent_generation.agent_generator import generate_agent
@@ -478,21 +480,30 @@ class SpecificWorker(GenericWorker):
         console.print(f"Created '{concept}' + 'photograph_me' from {confirmed_id} "
                       f"({'accepted' if verdict.get('accepted_hypothesis_id') else 'provisional'}): {sample}.", style="bold green")
 
-        if not self._launch_concept_agent(concept):
+        if not self._launch_concept_agent(concept, verdict_path, verdict.get("case_id") or "", confirmed_id):
             console.print(f"concept_{concept} could not be generated/launched.", style="bold red")
 
-    def _launch_concept_agent(self, concept: str) -> bool:
-        """Genera concept_<concepto> desde las plantillas y lo lanza, con un log por ejecucion."""
+    def _launch_concept_agent(self, concept: str, verdict_path: str = "", case_id: str = "",
+                              hypothesis_id: str = "") -> bool:
+        """Genera concept_<concepto> desde las plantillas y lo lanza. Su log, fotos, verificacion y modelo van a
+        la carpeta del flujo (data/flows/<fecha_hora>_<caso>/), que no se borra al regenerar el agente."""
         agent_name = f"concept_{concept}"
         console.print(f"Generating {agent_name} from the templates...", style="bold yellow")
         if not generate_agent(concept, AGENTS_ROOT):
             return False
         agent_dir = os.path.join(AGENTS_ROOT, agent_name)
-        log_dir = os.path.join(agent_dir, "logs")
-        os.makedirs(log_dir, exist_ok=True)
-        log_path = os.path.join(log_dir, f"{time.strftime('%Y%m%d_%H%M%S')}.log")
+        flow_dir = os.path.join(FLOWS_ROOT, f"{time.strftime('%Y%m%d_%H%M%S')}_{case_id or concept}")
+        os.makedirs(flow_dir, exist_ok=True)
+        # Que caso, veredicto e hipotesis produjeron este flujo
+        with open(os.path.join(flow_dir, "flow.json"), "w") as f:
+            json.dump({"case_id": case_id, "concept": concept, "agent": agent_name, "hypothesis_id": hypothesis_id,
+                       "verdict_path": verdict_path, "config": self.concept_agent_config,
+                       "launched_at": time.strftime("%Y-%m-%d %H:%M:%S")}, f, indent=2)
+        log_path = os.path.join(flow_dir, f"{agent_name}.log")
+        # El agente lee la carpeta del flujo de INSIGHT_FLOW_DIR (sin ella, Photo_save_dir de su config)
         subprocess.Popen(["bin/" + agent_name, self.concept_agent_config], cwd=agent_dir,
-                         stdout=open(log_path, "w"), stderr=subprocess.STDOUT)
+                         stdout=open(log_path, "w"), stderr=subprocess.STDOUT,
+                         env={**os.environ, "INSIGHT_FLOW_DIR": flow_dir})
         console.print(f"{agent_name} generated and launched from {agent_dir} with {self.concept_agent_config} (log: {log_path}).", style="bold green")
         return True
 
