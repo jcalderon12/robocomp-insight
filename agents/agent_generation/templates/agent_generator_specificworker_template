@@ -725,6 +725,7 @@ class SpecificWorker(GenericWorker):
         accepted = [c for c in candidates if c["ok"]]
         best = min(accepted, key=lambda c: c["shift_m"]) if accepted else None
         self.save_verification_images(rgb, image, (u, v), candidates, best, clicks)
+        self.save_verification_data(depth_m, image, concept_node, clicks, candidates, best)
         if best is None:
             self.footprint = None
             diag["verify_result"] = "fail"
@@ -901,6 +902,37 @@ class SpecificWorker(GenericWorker):
                           f"desplazamiento {best['shift_m']:.3f} m",
                     (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
         cv2.imwrite(os.path.join(folder, "post_correccion.jpg"), post)
+
+    def save_verification_data(self, depth_m, image, concept_node, clicks, candidates, best):
+        """Depuracion: deja junto a las imagenes de la verificacion lo necesario para rehacer la medida
+        fuera de linea: profundidad (m), mascaras de SAM e intrinsecos, pose de la camara y resultados."""
+        folder = os.path.join(self.photo_session_dir, "verificacion")
+        os.makedirs(folder, exist_ok=True)
+        try:
+            np.save(os.path.join(folder, "depth_m.npy"), np.asarray(depth_m, dtype=np.float32))
+            if candidates:
+                np.savez_compressed(os.path.join(folder, "masks.npz"),
+                                    masks=np.stack([c["mask"].astype(np.uint8) for c in candidates]))
+            root_to_camera = self.get_root_to_camera_transform()
+            sim = concept_node.attrs["simulated_position"].value if "simulated_position" in concept_node.attrs else None
+            meta = {
+                "width": int(image.width), "height": int(image.height),
+                "focalx": float(image.focalx), "focaly": float(image.focaly),
+                "camera_extrinsic": [float(v) for v in self.camera_extrinsic],
+                "root_to_camera": None if root_to_camera is None else np.asarray(root_to_camera).tolist(),
+                "simulated_position": None if sim is None else [float(c) for c in sim],
+                "expected_size_m": float(self.expected_size(concept_node)),
+                "clicks": [[float(c) for c in click] for click in clicks],
+                # Mismo orden que masks.npz; sin medida si no hubo puntos con profundidad
+                "candidates": [{k: (np.asarray(c[k]).tolist() if k == "center_m" else c[k])
+                                for k in ("ok", "shift_m", "diameter_m", "height_m", "points", "center_m") if k in c}
+                               for c in candidates],
+                "best_index": None if best is None else next(i for i, c in enumerate(candidates) if c is best),
+            }
+            with open(os.path.join(folder, "verificacion.json"), "w") as f:
+                json.dump(meta, f, indent=2, default=float)
+        except Exception as e:
+            console.print(f"No se pudieron guardar los datos de la verificacion: {e}", style="yellow")
 
     def get_current_rgbd(self):
         """Frame RGB y profundidad en metros del mismo instante, más el struct de imagen con las

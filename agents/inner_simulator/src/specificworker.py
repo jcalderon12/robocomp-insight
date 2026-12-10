@@ -95,7 +95,7 @@ from src.episode_scene import (
     real_record,
 )
 from src.hypothesis_compiler import anchor_to_footprint, compile_batch
-from src.verdict import (build_verdict, channels_to_json, save_comparison_plots, save_real_imu_plot,
+from src.verdict import (build_verdict, channels_to_json, impact_diagnostic, save_comparison_plots, save_real_imu_plot,
                          scene_channels, simulated_runs, write_simulations, write_verdict)
 from src.hypothesis_compiler import NOMINAL_HYPOTHESIS_ID
 from src import search_rounds
@@ -549,6 +549,8 @@ class SpecificWorker(GenericWorker):
             self.case_timings["stages_s"]["verdict"] = round(verdict_s, 3)
             self.case_timings["stages_s"]["outputs"] = round(time.perf_counter() - simulated_at - verdict_s, 3)
         verdict["timings"] = self.verdict_timings()
+        # Depuracion: pico real de la IMU, robot en ese instante y distancia de cada hipotesis a ese punto
+        verdict["impact_diagnostic"] = impact_diagnostic(record, verdict)
         # Abstencion con AcceptMostProbable: la mas probable queda como provisional, sin tocar
         # accepted_hypothesis_id, asi semantic no la consolida como explicacion verificada.
         if (self.accept_most_probable and verdict.get("accepted_hypothesis_id") is None

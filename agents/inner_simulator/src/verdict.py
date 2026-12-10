@@ -534,6 +534,54 @@ def _normalise(log_values: np.ndarray) -> np.ndarray:
     return weights / weights.sum()
 
 
+def _xy_of(instances: Any) -> Optional[tuple[float, float]]:
+    """First x_m/y_m pair in a hypothesis' best_generated_instances (any nesting); None if it has no position."""
+    if isinstance(instances, dict):
+        if "x_m" in instances and "y_m" in instances:
+            return float(instances["x_m"]), float(instances["y_m"])
+        values = instances.values()
+    elif isinstance(instances, list):
+        values = instances
+    else:
+        return None
+    for value in values:
+        found = _xy_of(value)
+        if found is not None:
+            return found
+    return None
+
+
+def impact_diagnostic(record: Optional[dict], verdict: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """Debug only, not used by the decision: the real vertical acceleration peak before the fall (|az - median|),
+    where the robot was at that instant (recorded path) and how far from there each hypothesis placed its
+    best instance. A large distance on the winner means its position does not match the real hit."""
+    t_obs = verdict.get("observed_effect_time")
+    if not record or t_obs is None or ACCELEROMETER not in record:
+        return None
+    times = np.asarray(record[ACCELEROMETER][TIMESTAMP], dtype=float)
+    values = np.asarray(record[ACCELEROMETER]["values"], dtype=float).reshape(-1, 3)
+    mask = times <= float(t_obs)
+    if not mask.any():
+        return None
+    times, az = times[mask], values[mask, 2]
+    deviation = np.abs(az - np.median(az))
+    peak = int(np.argmax(deviation))
+    out: dict[str, Any] = {"accel_z_peak_s": float(times[peak]), "accel_z_peak_deviation": float(deviation[peak]),
+                           "robot_xy_at_peak": None, "hypothesis_distance_m": {}}
+    path = record.get("path") or {}
+    path_times = np.asarray(path.get(TIMESTAMP, []), dtype=float)
+    if path_times.size:
+        xy = np.asarray(path["xy"], dtype=float).reshape(-1, 2)
+        robot_xy = [float(np.interp(times[peak], path_times, xy[:, i])) for i in (0, 1)]
+        out["robot_xy_at_peak"] = robot_xy
+        for hypothesis in verdict.get("hypotheses", []):
+            position = _xy_of(hypothesis.get("best_generated_instances"))
+            if position is not None:
+                out["hypothesis_distance_m"][hypothesis["hypothesis_id"]] = round(
+                    math.hypot(position[0] - robot_xy[0], position[1] - robot_xy[1]), 3)
+    return out
+
+
 def write_verdict(verdict: dict[str, Any], output_dir: str) -> str:
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
