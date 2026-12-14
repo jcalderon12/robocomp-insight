@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import Optional
 
 import numpy as np
@@ -121,19 +122,37 @@ def _find_node_id_by_name(keyframe, name: str):
     return None
 
 
+class _PoseEvent:
+    """RT event with a translation and the orientation the robot had at that instant."""
+    __slots__ = ("timestamp", "attributes")
+
+    def __init__(self, timestamp, translation, quaternion):
+        self.timestamp = timestamp
+        self.attributes = {"rt_translation": translation,
+                           "rt_quaternion": SimpleNamespace(value=list(quaternion))}
+
+
 def _rt_pose_events(mem_api, from_id: int, to_id: int) -> list:
-    """RT edge events that actually carry a translation, oldest first."""
+    """RT edge events that actually carry a translation, oldest first, each with its orientation.
+
+    The memory records only the attributes that changed: an event without rt_quaternion means the
+    same heading as before, not identity. The last one is carried forward (quaternion-only events
+    included); before the first recorded one, that first one is used. Identity only if none at all."""
     events = mem_api.get_edge_history(from_id, to_id, "RT")
-    with_pose = []
+    samples, last = [], None
     for event in events:
         try:
             attributes = event.attributes
         except TypeError:
             # DSR::Attribute not registered (pydsr not imported); treat as no data.
             return []
+        if "rt_quaternion" in attributes:
+            last = [float(c) for c in attributes["rt_quaternion"].value]
         if "rt_translation" in attributes:
-            with_pose.append(event)
-    return with_pose
+            samples.append((event.timestamp, attributes["rt_translation"], last))
+    first = next((q for _, _, q in samples if q is not None), last) or list(IDENTITY_QUATERNION)
+    return [_PoseEvent(stamp, translation, first if quaternion is None else quaternion)
+            for stamp, translation, quaternion in samples]
 
 
 #: Robot path (m) needed to tell from the motion which axes the recorded positions use.
@@ -174,12 +193,10 @@ def recorded_axes(positions: list[list[float]], quaternions: list[list[float]]) 
 
 
 def _event_pose(event, scale: float) -> tuple[list[float], list[float]]:
+    # Events come from _rt_pose_events: rt_quaternion is always there (the last one recorded)
     attributes = event.attributes
     translation = [float(v) * scale for v in attributes["rt_translation"].value]
-    if "rt_quaternion" in attributes:
-        quaternion = [float(c) for c in attributes["rt_quaternion"].value]
-    else:
-        quaternion = list(IDENTITY_QUATERNION)
+    quaternion = [float(c) for c in attributes["rt_quaternion"].value]
     return translation, quaternion
 
 

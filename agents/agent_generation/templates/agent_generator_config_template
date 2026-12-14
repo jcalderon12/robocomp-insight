@@ -44,7 +44,9 @@ Camera_depth_scale = {{ "1.0" if simulated else "0.001" }}
 Camera_bgr = {{ "false" if simulated else "true" }}
 # Extrinseco de la ZED (como zed_component/etc/*.toml): [x, y, z] m, [rotX, rotY, rotZ] rad. Real: calibrado (10/12),
 # cabeceo -13.9, alabeo -0.6 y guinada +3.7 grados; Webots: montura del Shadow.proto, sin giros
-Camera_extrinsic = {{ "[0.0, -0.075, 0.945, 0.0, 0.0, 0.0]" if simulated else "[-0.048355, -0.075035, 0.983635, -0.242599, -0.010676, 0.064917]" }}
+# z real: 1.04 m del suelo al centro de la lente, medido con cinta (14/12); la calibrada era 0.983635
+# (respecto a la base, 3-4 cm sobre el suelo: dejaba el suelo a -3 cm)
+Camera_extrinsic = {{ "[0.0, -0.075, 0.945, 0.0, 0.0, 0.0]" if simulated else "[-0.048355, -0.075035, 1.04, -0.242599, -0.010676, 0.064917]" }}
 # DEF del objeto real en Webots, solo para medir el error de simulated_position: se graba junto al
 # veredicto de la verificacion y en el CSV de cada disparo, y no entra en el control. Vacio = sin
 # referencia. Tiene que existir en el mundo; si no resuelve, el agente avisa una vez y sigue. Las
@@ -60,9 +62,10 @@ Label_ignore_band_sam_m = 0.03
 Label_sim_core_fraction = 0.5
 
 # Verificacion con SAM antes de hacer las fotos: la mascara se reconstruye en 3D (marco root) con la
-# profundidad y se mide. Pasa si tiene puntos suficientes, diametro y altura dentro de rango (los del
-# catalogo de intervenciones) y su centro esta cerca de simulated_position. Si pasa, su medida corrige
-# la huella con la que se etiquetan las fotos.
+# profundidad y se mide. Pasa si tiene puntos suficientes, diametro y altura dentro de rango y su centro
+# esta cerca de simulated_position. Si pasa, su medida corrige la huella con la que se etiquetan las fotos.
+# Rangos: los de la hipotesis del veredicto del flujo, si no los limites del catalogo
+# (etc/intervention_catalog.json) para la causa; Verify_diameter_*/Verify_height_* solo de respaldo.
 Sam_weights = "/home/robolab/robocomp/components/robocomp-insight/agents/vision_sam/sam2.1_l.pt"
 Verify_min_points = 50
 Verify_diameter_min_m = 0.10
@@ -70,6 +73,12 @@ Verify_diameter_max_m = 1.00
 Verify_height_min_m = 0.01
 Verify_height_max_m = 0.10
 Verify_max_shift_m = 0.3
+# Altura sobre el suelo local: mediana de z en un anillo de Inner a Outer px alrededor de la mascara.
+Verify_floor_ring_inner_px = 7
+Verify_floor_ring_outer_px = 20
+# El minimo de altura solo se exige con la mascara a esta distancia o menos: a 2.4 m la ZED da la cupula
+# de 3.5 cm a +0.5 cm del suelo (11/12), a 1.5 m a +5.7 cm (10/12). El maximo se exige siempre.
+Verify_height_min_max_range_m = 1.8
 # Si es true, se dispara aunque la verificacion sea negativa (pruebas del clasificador). Tiene que
 # coincidir con Force_photos de concept_robot, que es quien decide si hace el giro.
 Force_photos = false

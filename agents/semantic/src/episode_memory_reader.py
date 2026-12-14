@@ -116,17 +116,23 @@ def read_series(api, path: Optional[str | Path] = None) -> RecordedSeries:
         if "robot_ref_rot_speed" in attributes:
             rot.append((int(event.timestamp), float(attributes["robot_ref_rot_speed"])))
 
-    poses = []
+    # The memory records only changed attributes: no rt_quaternion = same heading as before, not
+    # identity. The last one is carried forward; before the first, that first one is used.
+    poses, quaternion = [], None
     for event in api.get_edge_history(ids[world], ids[ROBOT], "RT"):
         if event.modification_type != "MEA":
             continue
         attributes = _attributes(event)
+        if "rt_quaternion" in attributes:
+            quaternion = attributes["rt_quaternion"]
         if "rt_translation" not in attributes:
             continue
         translation = attributes["rt_translation"]
-        quaternion = attributes.get("rt_quaternion", [0.0, 0.0, 0.0, 1.0])
-        poses.append((int(event.timestamp), float(translation[0]), float(translation[1]),
-                      yaw_from_quaternion(quaternion)))
+        poses.append([int(event.timestamp), float(translation[0]), float(translation[1]),
+                      None if quaternion is None else yaw_from_quaternion(quaternion)])
+    first_yaw = next((pose[3] for pose in poses if pose[3] is not None),
+                     yaw_from_quaternion(quaternion) if quaternion is not None else 0.0)
+    poses = [(stamp, x, y, first_yaw if yaw is None else yaw) for stamp, x, y, yaw in poses]
     if not poses:
         raise EpisodeError(f"{path}: no robot poses")
 
