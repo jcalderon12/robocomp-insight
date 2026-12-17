@@ -60,7 +60,10 @@ Label_margin_factor = 1.0
 # en el nucleo (Label_sim_core_fraction del radio) e ignorado hasta r + Verify_max_shift_m.
 Label_ignore_band_sam_m = 0.03
 Label_sim_core_fraction = 0.5
-
+# Experimental training labels: "sam" uses a validated SAM mask per photo; "geometric" keeps
+# the original footprint circle. A one-pixel uncertainty border is ignored around SAM masks.
+Training_mask_source = "sam"
+Training_mask_boundary_px = 1
 # Verificacion con SAM antes de hacer las fotos: la mascara se reconstruye en 3D (marco root) con la
 # profundidad y se mide. Pasa si tiene puntos suficientes, diametro y altura dentro de rango y su centro
 # esta cerca de simulated_position. Si pasa, su medida corrige la huella con la que se etiquetan las fotos.

@@ -167,6 +167,8 @@ class SpecificWorker(GenericWorker):
         # Etiquetado: banda ignorada en el borde de la huella de SAM y nucleo de la simulada.
         self.label_ignore_band_sam_m = configData["Label_ignore_band_sam_m"]
         self.label_sim_core_fraction = configData["Label_sim_core_fraction"]
+        self.training_mask_source = str(configData.get("Training_mask_source", "sam")).strip().lower()
+        self.training_mask_boundary_px = int(configData.get("Training_mask_boundary_px", 1))
         console.print(f"Fotos de esta sesión en: {self.photo_session_dir}", style="cyan")
 
         # concept classifier: trained on the fly with the photos of the mission
@@ -525,7 +527,7 @@ class SpecificWorker(GenericWorker):
         dz = concept_world[2] - robot_world[2]
 
         q = robot_pose.orientation
-        theta = math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+        theta = math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * qz))
         local_x = -math.sin(theta) * dx + math.cos(theta) * dy
         local_y = -math.cos(theta) * dx - math.sin(theta) * dy
 
@@ -710,7 +712,6 @@ class SpecificWorker(GenericWorker):
         except Exception as e:
             console.print(f"Rangos de validacion: sin veredicto utilizable ({e}); pruebo el catalogo.", style="yellow")
         try:
-            # agents/concept_<x>/src/specificworker.py -> raiz del repo
             repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
             with open(os.path.join(repo_root, "etc", "intervention_catalog.json")) as f:
                 catalog = json.load(f)
@@ -1146,6 +1147,12 @@ class SpecificWorker(GenericWorker):
             return
 
         mask = self.label_mask(footprint, depth_m, image, root_to_camera)
+        mask_source = "geometrica"
+        if self.training_mask_source in ("sam", "sam_geometry"):
+            sam_mask = self.sam_training_mask(rgb, depth_m, image, footprint)
+            if sam_mask is not None:
+                mask = sam_mask
+                mask_source = "sam_validada"
         name = f"{self.photo_counter:03d}"
         paths = {"rgb": f"rgb/{name}.jpg", "mask": f"mask/{name}.png",
                  "depth": None if depth_m is None else f"depth/{name}.npy"}
@@ -1163,6 +1170,7 @@ class SpecificWorker(GenericWorker):
         # linea para poder detectar despues un dataset mal etiquetado.
         center = self.project_root_point(footprint["center_m"] + [0.0], image)
         record = {"index": name, "timestamp_ms": int(time.time() * 1000), "paths": paths, "footprint": footprint,
+                  "training_mask_source": mask_source,
                   "center_projection": center,
                   "pixels": {"bache": int((mask == LABEL_BUMP).sum()), "ignorado": int((mask == LABEL_IGNORE).sum())},
                   "root_to_camera": root_to_camera.tolist(),
@@ -1339,7 +1347,9 @@ class SpecificWorker(GenericWorker):
                            "patch_size": self.backbone.patch_size,
                            "grid": list(photos[0]["features"].shape[:2]),
                            "detection_threshold": self.detection_threshold,
-                           "patch_positive_fraction": self.patch_positive_fraction}, f, indent=1)
+                           "patch_positive_fraction": self.patch_positive_fraction,
+                           "training_mask_source": self.training_mask_source,
+                           "training_mask_boundary_px": self.training_mask_boundary_px}, f, indent=1)
             with open(os.path.join(self.model_dir, "metrics.json"), "w") as f:
                 json.dump(metrics, f, indent=1)
             console.print(f"Clasificador guardado en {self.model_dir}/", style="green")
@@ -1504,3 +1514,99 @@ class SpecificWorker(GenericWorker):
         cv2.putText(frame, f"p_max {detection['p_max']:.3f}  SAM {refined['sam']}", (20, 40),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
         cv2.imwrite(os.path.join(folder, f"{int(time.time() * 1000)}.jpg"), frame)
+
+    def training_mask_clicks(self, footprint, image):
+        """Puntos de SAM en el centro corregido y dos anillos dentro del margen aceptado."""
+        center = np.asarray(footprint["center_m"][:2], dtype=np.float64)
+        diameter = float(footprint["diameter_m"])
+        radius = diameter / 2.0
+        clicks = []
+        for ring in (0.0, 0.5 * self.verify_max_shift_m, self.verify_max_shift_m):
+            angles = (0.0,) if ring == 0 else np.linspace(0.0, 2.0 * np.pi, 8, endpoint=False)
+            for angle in angles:
+                world = [center[0] + ring * np.cos(angle),
+                         center[1] + ring * np.sin(angle), 0.0]
+                projection = self.project_root_point(world, image)
+                if projection is None or projection["behind"] or projection["u"] is None:
+                    continue
+                u, v = int(round(projection["u"])), int(round(projection["v"]))
+                if 0 <= u < image.width and 0 <= v < image.height and [u, v] not in clicks:
+                    clicks.append([u, v])
+        return clicks
+
+    def training_mask_measure(self, mask, depth_m, image, root_to_camera):
+        """Valida una máscara SAM con los puntos, diámetro y centro medidos en 3D."""
+        if mask.shape != depth_m.shape:
+            mask = cv2.resize(mask.astype(np.uint8), (depth_m.shape[1], depth_m.shape[0]),
+                              interpolation=cv2.INTER_NEAREST)
+        eroded = cv2.erode(mask, np.ones((3, 3), np.uint8)) > 0
+        vs, us = np.nonzero(eroded)
+        distances = depth_m[vs, us].astype(np.float64)
+        valid = np.isfinite(distances) & (distances > 0)
+        if valid.sum() < self.verify_min_points:
+            return None
+        us, vs, distances = us[valid], vs[valid], distances[valid]
+        points_camera = np.stack([
+            distances,
+            (image.width / 2.0 - us) * distances / image.focalx,
+            (image.height / 2.0 - vs) * distances / image.focaly,
+            np.ones_like(distances),
+        ])
+        points_root = (root_to_camera @ points_camera)[:3].T
+
+        forward = root_to_camera[:2, 0]
+        forward /= max(np.linalg.norm(forward), 1e-6)
+        lateral = np.array([-forward[1], forward[0]])
+        along = points_root[:, :2] @ forward
+        across = points_root[:, :2] @ lateral
+        across_lo, across_hi = np.percentile(across, [0.5, 99.5])
+        diameter = float(across_hi - across_lo)
+        center = ((np.percentile(along, 0.5) + diameter / 2.0) * forward
+                  + (across_lo + across_hi) / 2.0 * lateral)
+        return {"diameter_m": diameter, "center_m": center,
+                "points": int(valid.sum())}
+
+    def sam_training_mask(self, rgb, depth_m, image, footprint):
+        """Candidata SAM aceptada solo si cuadra con tamaño y centro de la huella validada."""
+        root_to_camera = self.get_root_to_camera_transform()
+        if depth_m is None or root_to_camera is None:
+            return None
+        clicks = self.training_mask_clicks(footprint, image)
+        if not clicks:
+            return None
+        masks = self.run_sam(rgb, clicks)
+        if not masks:
+            return None
+
+        candidates = []
+        footprint_center = np.asarray(footprint["center_m"][:2], dtype=np.float64)
+        for mask in masks:
+            measure = self.training_mask_measure(mask, depth_m, image, root_to_camera)
+            if measure is None:
+                continue
+            diameter = measure["diameter_m"]
+            shift = float(np.linalg.norm(measure["center_m"] - footprint_center))
+            if not self.verify_diameter_range_m[0] <= diameter <= self.verify_diameter_range_m[1]:
+                continue
+            if shift > self.verify_max_shift_m:
+                continue
+            candidates.append((shift, mask))
+        if not candidates:
+            return None
+
+        _shift, mask = min(candidates, key=lambda candidate: candidate[0])
+        binary = (mask > 0).astype(np.uint8)
+        if self.training_mask_boundary_px <= 0:
+            labels = np.zeros(binary.shape, dtype=np.uint8)
+            labels[binary > 0] = LABEL_BUMP
+            return labels
+
+        radius = self.training_mask_boundary_px
+        kernel = np.ones((2 * radius + 1, 2 * radius + 1), np.uint8)
+        outer = cv2.dilate(binary, kernel)
+        core = cv2.erode(binary, kernel)
+        uncertain = (outer > 0) & (core == 0)
+        labels = np.zeros(binary.shape, dtype=np.uint8)
+        labels[uncertain] = LABEL_IGNORE
+        labels[core > 0] = LABEL_BUMP
+        return labels
